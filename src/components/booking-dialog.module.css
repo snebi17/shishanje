@@ -1,0 +1,36 @@
+.dialog {
+  width: min(440px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 20px;
+  overflow-y: auto;
+  border: 1px solid #b69254;
+  border-radius: 10px;
+  color: var(--ink);
+  background: var(--white);
+  box-shadow: 0 16px 48px rgb(0 0 0 / 35%);
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 65%);
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.heading h2 {
+  margin: 0;
+  font: 400 22px "Palatino Linotype", "Book Antiqua", Georgia, serif;
+}
+
+.heading button {
+  width: 40px;
+  min-height: 40px;
+  padding: 0;
+  font-size: 22px;
+}
