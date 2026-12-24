@@ -5,6 +5,7 @@ export type AdminBooking = {
   status: BookingStatus;
   customer_email: string;
   customer_name: string;
+  phone_number: string | null;
   service_id: string;
   service_name: string;
   duration_minutes: number;

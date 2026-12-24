@@ -108,6 +108,7 @@ async function create() {
       const bookingId = checked(await customer.rpc("request_booking", {
         p_service_id: fixture.service,
         p_starts_at: slot.starts_at,
+        p_phone_number: "+38610000000",
       }), "Create demo booking");
       if (!bookingId) throw new Error("Demo booking ID is missing.");
       if (fixture.confirmed) {

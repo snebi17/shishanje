@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import { normalizePhoneNumber } from "@/lib/phone";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -39,9 +40,12 @@ async function getCustomerClient(): Promise<
 export async function requestBooking(input: {
   serviceId: string;
   startsAt: string;
+  phone: string;
 }): Promise<ActionResult> {
   const parsed = bookingSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "Choose a service and available time." };
+  const phone = typeof input.phone === "string" ? normalizePhoneNumber(input.phone) : null;
+  if (!phone) return { ok: false, error: "Enter a valid international phone number." };
 
   const auth = await getCustomerClient();
   if ("error" in auth) return { ok: false, error: auth.error };
@@ -49,6 +53,7 @@ export async function requestBooking(input: {
   const { error } = await auth.client.rpc("request_booking", {
     p_service_id: parsed.data.serviceId,
     p_starts_at: parsed.data.startsAt,
+    p_phone_number: phone,
   });
   if (error) {
     if (error.code === "P2001") {

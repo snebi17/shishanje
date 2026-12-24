@@ -57,6 +57,7 @@ const words = {
     calendar: "Koledar",
     pendingCount: "zahtev čaka na potrditev",
     appointment: "Podrobnosti termina",
+    phone: "Telefon",
     close: "Zapri",
   },
   en: {
@@ -90,6 +91,7 @@ const words = {
     calendar: "Calendar",
     pendingCount: "requests awaiting approval",
     appointment: "Appointment details",
+    phone: "Phone",
     close: "Close",
   },
 } as const;
@@ -507,6 +509,7 @@ function AdminBookingCard({
         <div>
           <h3>{booking.customer_name}</h3>
           <p>{booking.customer_email}</p>
+          {booking.phone_number && <p>{t.phone}: {booking.phone_number}</p>}
           <p>
             {booking.service_name} · {formatSalonDateTime(booking.starts_at, language)}
           </p>

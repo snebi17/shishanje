@@ -1,0 +1,2 @@
+[functions.booking-emails]
+verify_jwt = false

@@ -13,6 +13,7 @@ export type ReservationStatus = "pending" | "confirmed" | "released";
 export type BookingRow = {
   id: string;
   customer_id: string;
+  phone_number: string | null;
   service_id: string;
   reservation_id: string;
   status: BookingStatus;
@@ -96,7 +97,7 @@ export type Database = {
         Returns: BookingView[];
       };
       request_booking: {
-        Args: { p_service_id: string; p_starts_at: string };
+        Args: { p_service_id: string; p_starts_at: string; p_phone_number: string };
         Returns: string;
       };
       request_reschedule: {

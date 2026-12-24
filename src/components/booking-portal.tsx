@@ -11,6 +11,7 @@ import {
 } from "@/app/actions/booking";
 import type { BookingView } from "@/lib/database.types";
 import { formatSalonDateTime } from "@/lib/format";
+import { normalizePhoneNumber } from "@/lib/phone";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import AvailabilityPicker, { type Slot } from "@/components/availability-picker";
@@ -45,6 +46,9 @@ const copy = {
     service: "Storitev",
     date: "Datum in ura",
     duration: "Trajanje",
+    phone: "Telefonska številka",
+    phoneHint: "Vključite klicno številko države, na primer +386.",
+    phoneInvalid: "Vnesite veljavno mednarodno telefonsko številko.",
     request: "Pošlji zahtevo",
     signInToBook: "Nadaljujte z Googlom",
     approval: "Termin je potrjen, ko ga brivec sprejme.",
@@ -81,6 +85,9 @@ const copy = {
     service: "Service",
     date: "Date and time",
     duration: "Duration",
+    phone: "Phone number",
+    phoneHint: "Include the country calling code, for example +386.",
+    phoneInvalid: "Enter a valid international phone number.",
     request: "Request booking",
     signInToBook: "Continue with Google",
     approval: "Your appointment is confirmed after the barber accepts it.",
@@ -127,6 +134,7 @@ export default function BookingPortal() {
   const [services, setServices] = useState(defaultServices);
   const [selectedServiceId, setSelectedServiceId] = useState("fast-fade");
   const [selectedSlot, setSelectedSlot] = useState<Slot | null>(null);
+  const [phone, setPhone] = useState("");
   const [bookings, setBookings] = useState<BookingView[]>([]);
   const [view, setView] = useState<"book" | "account">("book");
   const [step, setStep] = useState<0 | 1 | 2>(0);
@@ -232,11 +240,16 @@ export default function BookingPortal() {
       await signIn();
       return;
     }
+    if (!normalizePhoneNumber(phone)) {
+      showNotice(t.phoneInvalid, true);
+      return;
+    }
 
     setSubmitting(true);
     const result = await requestBooking({
       serviceId: selectedService.id,
       startsAt: selectedSlot.starts_at,
+      phone,
     });
     setSubmitting(false);
     showNotice(
@@ -247,6 +260,7 @@ export default function BookingPortal() {
       setView("account");
       setStep(0);
       setSelectedSlot(null);
+      setPhone("");
       setBookingPage(0);
       await loadBookings();
     }
@@ -382,6 +396,13 @@ export default function BookingPortal() {
                 <div className="summary-row"><span>{t.service}</span><strong>{selectedService ? serviceTitle(selectedService, language) : "—"}</strong></div>
                 <div className="summary-row"><span>{t.date}</span><strong>{selectedSlot ? formatSalonDateTime(selectedSlot.starts_at, language) : "—"}</strong></div>
                 <div className="summary-row"><span>{t.duration}</span><strong>{selectedService ? durationLabel(selectedService.duration_minutes, language) : "—"}</strong></div>
+                {user && (
+                  <label className="phone-field">
+                    <span>{t.phone}</span>
+                    <input type="tel" autoComplete="tel" value={phone} onChange={(event) => setPhone(event.target.value)} aria-describedby="phone-hint" required />
+                    <small id="phone-hint">{t.phoneHint}</small>
+                  </label>
+                )}
                 <p className="summary-footnote">{t.approval}</p>
                 <p className="summary-footnote">{t.cancelRule}</p>
               </div>

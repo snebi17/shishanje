@@ -25,6 +25,7 @@ The workspace began empty and is now the app root. It has no Git metadata; do no
 - Use an elegant black, gold, and white visual style with subtle patterns, while preserving the compact layout.
 - The barber's admin role is granted through a server-side allowlist of Google accounts.
 - Each service reserves its listed maximum duration.
+- A customer must enter an international phone number for each new booking; it is stored with that booking and displayed to the admin. Older bookings may lack one.
 - Customer booking starts are offered in 15-minute increments.
 - Booking and rescheduling pickers initially find the earliest available day for the chosen service, while allowing manual date selection.
 - Customer reschedule requests require admin approval.
@@ -32,7 +33,9 @@ The workspace began empty and is now the app root. It has no Git metadata; do no
 - A pending booking request reserves the requested time to prevent competing requests.
 - Each customer may have at most one pending new booking request. There is no hourly booking-request limit.
 - The original confirmed booking remains confirmed while a reschedule request awaits approval.
-- Show an in-app admin badge for pending bookings and reschedule requests while the admin panel is open; browser push and email notifications remain out of scope.
+- Permanently delete appointments of any status after their end time, with an approximately minute-based cleanup. Preserve a past appointment while a pending reschedule's proposed time has not ended; keep future appointments in all months.
+- Show an in-app admin badge for pending bookings and reschedule requests while the admin panel is open; browser push remains out of scope.
+- Send bilingual email notifications through Resend: customer booking/reschedule requests and cancellations to all allowlisted admins, and admin acceptance, cancellation, edits, and reschedule decisions to the customer. Cancelling a pending booking acts as rejection. Queue delivery and discard unsent notifications when the associated booking is deleted.
 - The admin calendar shows pending and confirmed bookings in a weekly 15-minute grid, with a day view on mobile. Proposed reschedules are shown separately until resolved.
 
 ## Planning status
@@ -48,7 +51,7 @@ Latest setup check: the expected public tables are present, the local OAuth call
 3. Let customers request bookings, view their bookings, reschedule with admin approval, and cancel up to two hours before the appointment.
 4. Give the barber an admin view to accept, edit, or cancel bookings without customer-side restrictions.
 5. Prevent overlapping time reservations, including pending requests; preserve the original appointment until a reschedule is accepted.
-6. Show pending-request counts in the admin panel; defer browser push and email notifications.
+6. Show pending-request counts in the admin panel and send booking emails; defer browser push notifications.
 
 ## Approved technical direction
 

@@ -42,6 +42,7 @@ globalThis.fetch = async (input, init) => {
     )));
   }
   if (url.pathname === "/rest/v1/rpc/request_booking") {
+    if (body.p_phone_number !== "+38610000000") throw new Error("Missing synthetic phone number.");
     attempts += 1;
     if (process.env.DEMO_MOCK_FAIL_BOOKING === String(attempts)) {
       return response({ message: "Synthetic booking failure", code: "P0001" }, 400);

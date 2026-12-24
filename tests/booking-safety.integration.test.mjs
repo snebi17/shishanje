@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomInt, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { after, afterEach, before, test } from "node:test";
 import { createClient } from "@supabase/supabase-js";
 
@@ -80,6 +80,7 @@ async function makeBooking(user, slot) {
   return assertSuccess(await user.rpc("request_booking", {
     p_service_id: "fast-fade",
     p_starts_at: slot.starts_at,
+    p_phone_number: "+38610000000",
   }), "Create booking");
 }
 
@@ -160,9 +161,10 @@ after(async () => {
 test("customers cannot call admin or unlocked functions or write reservations directly", { timeout: 60_000 }, async () => {
   const id = randomUUID();
   const checks = await Promise.all([
-    anonymous.rpc("request_booking", { p_service_id: "fast-fade", p_starts_at: slots[0].starts_at }),
+    anonymous.rpc("request_booking", { p_service_id: "fast-fade", p_starts_at: slots[0].starts_at, p_phone_number: "+38610000000" }),
     users[0].rpc("admin_cancel_booking", { p_booking_id: id }),
     users[0].rpc("admin_calendar_overview", { p_week_start: addCalendarDays(testDate, -1) }),
+    users[0].rpc("delete_expired_bookings"),
     users[0].rpc("request_booking_unlocked", { p_service_id: "fast-fade", p_starts_at: slots[0].starts_at }),
     users[0].from("reservations").insert({
       starts_at: slots[0].starts_at,
@@ -171,6 +173,26 @@ test("customers cannot call admin or unlocked functions or write reservations di
     }),
   ]);
   for (const result of checks) assert.ok(result.error, "Unauthorized operation unexpectedly succeeded");
+});
+
+test("booking requires an international phone number and includes it in the admin overview", { timeout: 60_000 }, async () => {
+  for (const phone of ["", "040123456", "+01234567", "+1234567890123456"]) {
+    assertRejected(await users[0].rpc("request_booking", {
+      p_service_id: "fast-fade",
+      p_starts_at: slots[0].starts_at,
+      p_phone_number: phone,
+    }), /valid international phone number/i);
+  }
+  const legacy = await users[0].rpc("request_booking", {
+    p_service_id: "fast-fade",
+    p_starts_at: slots[0].starts_at,
+  });
+  assert.ok(legacy.error, "The old request function must not bypass phone validation");
+  const bookingId = await makeBooking(users[0], slots[0]);
+  const overview = assertSuccess(await admin.rpc("admin_calendar_overview", {
+    p_week_start: addCalendarDays(testDate, -1),
+  }), "Load phone number in admin overview");
+  assert.equal(overview.bookings.find((booking) => booking.id === bookingId)?.phone_number, "+38610000000");
 });
 
 test("admin overview includes pending bookings and reschedule requests across weeks", { timeout: 60_000 }, async () => {
@@ -199,10 +221,12 @@ test("admin calendar does not hide a week booking behind 100 newer records", { t
   const bookingId = await makeBooking(users[0], slots[0]);
   await confirmBooking(bookingId);
   assertSuccess(await admin.from("bookings").update({ created_at: "1800-01-01T00:00:00Z" }).eq("id", bookingId), "Age calendar booking");
+  const historyStart = new Date(Date.now() + 4000 * 24 * 60 * 60_000);
+  const historyEnd = new Date(historyStart.getTime() + 30 * 60_000);
   const reservations = assertSuccess(await admin.from("reservations").insert(
     Array.from({ length: 101 }, () => ({
-      starts_at: "1800-01-01T00:00:00Z",
-      ends_at: "1800-01-01T00:30:00Z",
+      starts_at: historyStart.toISOString(),
+      ends_at: historyEnd.toISOString(),
       status: "released",
       created_by: userIds[0],
     })),
@@ -273,6 +297,7 @@ test("simultaneous requests cannot reserve the same appointment twice", { timeou
     users[index % users.length].rpc("request_booking", {
       p_service_id: "fast-fade",
       p_starts_at: slots[0].starts_at,
+      p_phone_number: "+38610000000",
     }),
   ));
   attempts.forEach(assertNoDeadlock);
@@ -292,6 +317,7 @@ test("one customer cannot create concurrent pending requests at different times"
   const attempts = await Promise.all(slots.map((slot) => users[0].rpc("request_booking", {
     p_service_id: "fast-fade",
     p_starts_at: slot.starts_at,
+    p_phone_number: "+38610000000",
   })));
   attempts.forEach(assertNoDeadlock);
   assert.equal(attempts.filter((result) => !result.error).length, 1);
@@ -322,7 +348,7 @@ test("another customer cannot cancel a booking", { timeout: 60_000 }, async () =
 });
 
 test("customer cutoff is enforced while an admin can cancel a past booking", { timeout: 60_000 }, async () => {
-  const startsAt = new Date(Date.UTC(1800, 0, 1) + randomInt(0, 300_000) * 60_000);
+  const startsAt = new Date(Date.now() - 60_000);
   const { bookingId, reservationId } = await createConfirmedFixture(startsAt);
   assertRejected(
     await users[0].rpc("cancel_my_booking", { p_booking_id: bookingId }),
@@ -532,6 +558,7 @@ test("deleting exceptional availability cannot race with a new booking", { timeo
     users[0].rpc("request_booking", {
       p_service_id: "fast-fade",
       p_starts_at: testSlot.starts_at,
+      p_phone_number: "+38610000000",
     }),
   ]);
   outcomes.forEach(assertNoDeadlock);
