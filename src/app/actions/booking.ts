@@ -3,13 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { normalizePhoneNumber } from "@/lib/phone";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export type ActionResult =
   | { ok: true; message: string }
-  | { ok: false; error: string; code?: "pending_booking_exists" };
+  | { ok: false; error: string; code?: "pending_booking_exists" | "confirmed_booking_exists" };
 
 const bookingSchema = z.object({
   serviceId: z.string().min(1),
@@ -40,30 +39,29 @@ async function getCustomerClient(): Promise<
 export async function requestBooking(input: {
   serviceId: string;
   startsAt: string;
-  phone: string;
-}): Promise<ActionResult> {
+}): Promise<ActionResult & ({ ok: false } | { ok: true; bookingId: string })> {
   const parsed = bookingSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "Choose a service and available time." };
-  const phone = typeof input.phone === "string" ? normalizePhoneNumber(input.phone) : null;
-  if (!phone) return { ok: false, error: "Enter a valid international phone number." };
-
   const auth = await getCustomerClient();
   if ("error" in auth) return { ok: false, error: auth.error };
 
-  const { error } = await auth.client.rpc("request_booking", {
+  const { data, error } = await auth.client.rpc("request_booking", {
     p_service_id: parsed.data.serviceId,
     p_starts_at: parsed.data.startsAt,
-    p_phone_number: phone,
   });
   if (error) {
     if (error.code === "P2001") {
       return { ok: false, error: error.message, code: "pending_booking_exists" };
     }
+    if (error.code === "P2003") {
+      return { ok: false, error: error.message, code: "confirmed_booking_exists" };
+    }
     return { ok: false, error: error.message };
   }
+  if (!data) return { ok: false, error: "The booking request could not be identified." };
 
   revalidatePath("/");
-  return { ok: true, message: "Your booking request is waiting for admin approval." };
+  return { ok: true, message: "Your booking request is waiting for admin approval.", bookingId: data };
 }
 
 export async function requestReschedule(input: {

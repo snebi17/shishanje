@@ -1,4 +1,4 @@
-import type { AdminOverview } from "./admin-types";
+import type { AdminCustomer, AdminOverview } from "./admin-types";
 
 type Table<Row, Insert, Update = Partial<Insert>> = {
   Row: Row;
@@ -12,13 +12,16 @@ export type ReservationStatus = "pending" | "confirmed" | "released";
 
 export type BookingRow = {
   id: string;
-  customer_id: string;
+  customer_id: string | null;
+  walk_in_name: string | null;
   phone_number: string | null;
   service_id: string;
   reservation_id: string;
   status: BookingStatus;
   created_at: string;
   updated_at: string;
+  declined_at: string | null;
+  decline_superseded_at: string | null;
 };
 
 export type BookingView = {
@@ -26,7 +29,7 @@ export type BookingView = {
   service_id: string;
   service_name: string;
   duration_minutes: number;
-  status: BookingStatus;
+  status: BookingStatus | "declined";
   starts_at: string;
   ends_at: string;
   pending_reschedule_starts_at: string | null;
@@ -64,7 +67,7 @@ export type Database = {
           created_by: string;
         }
       >;
-      bookings: Table<BookingRow, Omit<BookingRow, "id" | "created_at" | "updated_at">>;
+      bookings: Table<BookingRow, Omit<BookingRow, "id" | "created_at" | "updated_at" | "declined_at" | "decline_superseded_at">>;
       reschedule_requests: Table<
         {
           id: string;
@@ -97,7 +100,7 @@ export type Database = {
         Returns: BookingView[];
       };
       request_booking: {
-        Args: { p_service_id: string; p_starts_at: string; p_phone_number: string };
+        Args: { p_service_id: string; p_starts_at: string };
         Returns: string;
       };
       request_reschedule: {
@@ -115,6 +118,21 @@ export type Database = {
       admin_calendar_overview: {
         Args: { p_week_start: string };
         Returns: AdminOverview;
+      };
+      admin_find_customers: {
+        Args: { p_query: string };
+        Returns: AdminCustomer[];
+      };
+      admin_create_booking: {
+        Args: {
+          p_admin_user_id: string;
+          p_customer_id: string | null;
+          p_walk_in_name: string | null;
+          p_phone_number: string | null;
+          p_service_id: string;
+          p_starts_at: string;
+        };
+        Returns: string;
       };
       admin_cancel_booking: {
         Args: { p_booking_id: string };

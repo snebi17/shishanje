@@ -73,8 +73,12 @@ begin
       fixture.reservation_status, v_user_id
     )
     returning id into v_reservation_id;
-    insert into public.bookings (customer_id, service_id, reservation_id, status)
-    values (v_user_id, 'fast-fade', v_reservation_id, fixture.booking_status)
+    insert into public.bookings (customer_id, walk_in_name, service_id, reservation_id, status)
+    values (
+      case when fixture.number = 3 then null else v_user_id end,
+      case when fixture.number = 3 then 'Expired walk-in' else null end,
+      'fast-fade', v_reservation_id, fixture.booking_status
+    )
     returning id into v_booking_id;
     v_bookings := array_append(v_bookings, v_booking_id);
     v_original_reservations := array_append(v_original_reservations, v_reservation_id);
@@ -103,8 +107,8 @@ begin
   insert into public.reservations (starts_at, ends_at, status, created_by)
   values (v_future_start, v_future_start + interval '30 minutes', 'confirmed', v_user_id)
   returning id into v_future_reservation;
-  insert into public.bookings (customer_id, service_id, reservation_id, status)
-  values (v_user_id, 'fast-fade', v_future_reservation, 'confirmed')
+  insert into public.bookings (customer_id, walk_in_name, service_id, reservation_id, status)
+  values (null, 'Future walk-in', 'fast-fade', v_future_reservation, 'confirmed')
   returning id into v_future_booking;
 
   insert into public.reservations (starts_at, ends_at, status, created_by)

@@ -154,7 +154,7 @@ export function segmentsForDay(events: CalendarEvent[], date: string): CalendarS
 export function calendarHours(segments: CalendarSegment[]) {
   return {
     start: Math.max(0, Math.min(10, ...segments.map((segment) => Math.floor(segment.topMinutes / 60)))),
-    end: Math.min(24, Math.max(20, ...segments.map((segment) =>
+    end: Math.min(24, Math.max(21, ...segments.map((segment) =>
       Math.ceil((segment.topMinutes + segment.durationMinutes) / 60),
     ))),
   };

@@ -25,5 +25,12 @@ export async function GET(request: Request) {
     );
   }
 
+  if (typeof data !== "object" || !("requests_ordered" in data) || data.requests_ordered !== true) {
+    return NextResponse.json(
+      { error: "Apply the admin request queue migration before using this dashboard." },
+      { status: 500 },
+    );
+  }
+
   return NextResponse.json(data);
 }

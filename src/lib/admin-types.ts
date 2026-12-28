@@ -16,9 +16,9 @@ export type AdminBooking = {
 };
 
 export type AdminService = { id: string; name: string; duration_minutes: number };
-export type AdminAvailability = { id: string; starts_at: string; ends_at: string };
+export type AdminCustomer = { id: string; display_name: string; email: string };
 export type AdminOverview = {
   bookings: AdminBooking[];
   services: AdminService[];
-  availability: AdminAvailability[];
+  requests_ordered: true;
 };

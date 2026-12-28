@@ -27,6 +27,7 @@ const anonymous = createClient(url, publicKey, clientOptions);
 const userIds = [];
 const users = [];
 const availabilityIds = new Set();
+const walkInBookingIds = new Set();
 let slots = [];
 let testDate = "";
 
@@ -62,6 +63,10 @@ async function createUser() {
 }
 
 async function cleanupRecords() {
+  if (walkInBookingIds.size) {
+    assertSuccess(await admin.from("bookings").delete().in("id", [...walkInBookingIds]), "Remove walk-in bookings");
+    walkInBookingIds.clear();
+  }
   if (userIds.length) {
     assertSuccess(await admin.from("reschedule_requests").delete().in("customer_id", userIds), "Remove test reschedules");
     assertSuccess(await admin.from("bookings").delete().in("customer_id", userIds), "Remove test bookings");
@@ -76,11 +81,29 @@ async function cleanupRecords() {
   }
 }
 
+function manualBookingArgs(overrides = {}) {
+  return {
+    p_admin_user_id: userIds[0],
+    p_customer_id: null,
+    p_walk_in_name: "Test walk-in",
+    p_phone_number: null,
+    p_service_id: "fast-fade",
+    p_starts_at: `${addCalendarDays(testDate, -1)}T08:00`,
+    ...overrides,
+  };
+}
+
+async function createManualBooking(overrides = {}) {
+  const input = manualBookingArgs(overrides);
+  const id = assertSuccess(await admin.rpc("admin_create_booking", input), "Create manual booking");
+  if (!input.p_customer_id) walkInBookingIds.add(id);
+  return id;
+}
+
 async function makeBooking(user, slot) {
   return assertSuccess(await user.rpc("request_booking", {
     p_service_id: "fast-fade",
     p_starts_at: slot.starts_at,
-    p_phone_number: "+38610000000",
   }), "Create booking");
 }
 
@@ -161,9 +184,13 @@ after(async () => {
 test("customers cannot call admin or unlocked functions or write reservations directly", { timeout: 60_000 }, async () => {
   const id = randomUUID();
   const checks = await Promise.all([
-    anonymous.rpc("request_booking", { p_service_id: "fast-fade", p_starts_at: slots[0].starts_at, p_phone_number: "+38610000000" }),
+    anonymous.rpc("request_booking", { p_service_id: "fast-fade", p_starts_at: slots[0].starts_at }),
     users[0].rpc("admin_cancel_booking", { p_booking_id: id }),
     users[0].rpc("admin_calendar_overview", { p_week_start: addCalendarDays(testDate, -1) }),
+    users[0].rpc("admin_find_customers", { p_query: "booking-test" }),
+    anonymous.rpc("admin_find_customers", { p_query: "booking-test" }),
+    users[0].rpc("admin_create_booking", manualBookingArgs()),
+    anonymous.rpc("admin_create_booking", manualBookingArgs()),
     users[0].rpc("delete_expired_bookings"),
     users[0].rpc("request_booking_unlocked", { p_service_id: "fast-fade", p_starts_at: slots[0].starts_at }),
     users[0].from("reservations").insert({
@@ -175,24 +202,185 @@ test("customers cannot call admin or unlocked functions or write reservations di
   for (const result of checks) assert.ok(result.error, "Unauthorized operation unexpectedly succeeded");
 });
 
-test("booking requires an international phone number and includes it in the admin overview", { timeout: 60_000 }, async () => {
-  for (const phone of ["", "040123456", "+01234567", "+1234567890123456"]) {
-    assertRejected(await users[0].rpc("request_booking", {
-      p_service_id: "fast-fade",
-      p_starts_at: slots[0].starts_at,
-      p_phone_number: phone,
-    }), /valid international phone number/i);
-  }
-  const legacy = await users[0].rpc("request_booking", {
-    p_service_id: "fast-fade",
-    p_starts_at: slots[0].starts_at,
+test("admin can search and create a confirmed booking for a registered customer", { timeout: 60_000 }, async () => {
+  const profile = assertSuccess(await admin.from("profiles").select("email").eq("id", userIds[1]).single(), "Load test profile");
+  const results = assertSuccess(await admin.rpc("admin_find_customers", { p_query: profile.email }), "Search customers");
+  assert.ok(results.some((customer) => customer.id === userIds[1]));
+  assertRejected(await admin.rpc("admin_find_customers", { p_query: "x" }), /at least two/i);
+  const id = await createManualBooking({
+    p_customer_id: userIds[1], p_walk_in_name: null,
   });
-  assert.ok(legacy.error, "The old request function must not bypass phone validation");
-  const bookingId = await makeBooking(users[0], slots[0]);
+  const booking = await bookingRecord(id);
+  assert.equal(booking.status, "confirmed");
+  assert.equal((await reservationRecord(booking.reservation_id)).status, "confirmed");
+  const details = assertSuccess(await admin.from("bookings").select("phone_number").eq("id", id).single(), "Load manual booking");
+  assert.equal(details.phone_number, null);
+  const own = assertSuccess(await users[1].rpc("get_my_bookings"), "Load customer bookings");
+  assert.ok(own.some((entry) => entry.booking_id === id));
+  const other = assertSuccess(await users[0].rpc("get_my_bookings"), "Load another customer's bookings");
+  assert.ok(!other.some((entry) => entry.booking_id === id));
+});
+
+test("admin creates and edits walk-ins outside availability with safe validation", { timeout: 60_000 }, async () => {
+  assertRejected(await admin.rpc("admin_create_booking", manualBookingArgs({ p_walk_in_name: " " })), /walk-in name/i);
+  assertRejected(await admin.rpc("admin_create_booking", manualBookingArgs({ p_customer_id: userIds[1] })), /walk-in name/i);
+  assertRejected(await admin.rpc("admin_create_booking", manualBookingArgs({ p_starts_at: `${testDate}T08:01` })), /15-minute/i);
+  assertRejected(await admin.rpc("admin_create_booking", manualBookingArgs({ p_starts_at: "2030-03-31T02:30" })), /does not exist/i);
+  const id = await createManualBooking();
   const overview = assertSuccess(await admin.rpc("admin_calendar_overview", {
     p_week_start: addCalendarDays(testDate, -1),
-  }), "Load phone number in admin overview");
-  assert.equal(overview.bookings.find((booking) => booking.id === bookingId)?.phone_number, "+38610000000");
+  }), "Load walk-in");
+  const walkIn = overview.bookings.find((booking) => booking.id === id);
+  assert.equal(walkIn?.customer_name, "Test walk-in");
+  assert.equal(walkIn.customer_email, "");
+  assert.equal(walkIn.phone_number, null);
+  assertSuccess(await admin.rpc("admin_edit_booking", {
+    p_booking_id: id, p_service_id: "sisanje", p_starts_at: `${addCalendarDays(testDate, -1)}T08:30`,
+  }), "Edit outside availability");
+  assertRejected(await admin.rpc("admin_edit_booking", {
+    p_booking_id: id, p_service_id: "fast-fade", p_starts_at: "2030-03-31T02:30",
+  }), /does not exist/i);
+  assertSuccess(await admin.rpc("admin_cancel_booking", { p_booking_id: id }), "Cancel walk-in");
+  const past = await createManualBooking({ p_starts_at: "2000-01-03T08:00" });
+  assert.ok(past);
+});
+
+test("simultaneous customer and manual bookings cannot overlap", { timeout: 60_000 }, async () => {
+  const outcomes = await Promise.all([
+    admin.rpc("admin_create_booking", manualBookingArgs({ p_starts_at: localDateTimeInSalon(slots[0].starts_at) })),
+    users[0].rpc("request_booking", {
+      p_service_id: "fast-fade", p_starts_at: slots[0].starts_at,
+    }),
+  ]);
+  if (!outcomes[0].error) walkInBookingIds.add(outcomes[0].data);
+  outcomes.forEach(assertNoDeadlock);
+  assert.equal(outcomes.filter((result) => !result.error).length, 1);
+  assertRejected(outcomes.find((result) => result.error), /overlap|just reserved/i);
+});
+
+test("manual autumn times use standard time and unchanged edits preserve the original occurrence", { timeout: 60_000 }, async () => {
+  const year = Number(testDate.slice(0, 4)) + 1;
+  const lastSunday = 31 - new Date(Date.UTC(year, 9, 31)).getUTCDay();
+  const date = `${year}-10-${String(lastSunday).padStart(2, "0")}`;
+  const laterId = await createManualBooking({ p_starts_at: `${date}T02:30` });
+  const later = await bookingRecord(laterId);
+  const laterTime = assertSuccess(await admin.from("reservations").select("starts_at").eq("id", later.reservation_id).single(), "Load repeated time");
+  assert.equal(Date.parse(laterTime.starts_at), Date.parse(`${date}T01:30:00Z`));
+  assertSuccess(await admin.rpc("admin_cancel_booking", { p_booking_id: laterId }), "Release later occurrence");
+
+  const earlier = await createConfirmedFixture(new Date(`${date}T00:30:00Z`));
+  assertSuccess(await admin.rpc("admin_edit_booking", {
+    p_booking_id: earlier.bookingId, p_service_id: "sisanje", p_starts_at: `${date}T02:30`,
+  }), "Edit repeated time without changing start");
+  const preserved = assertSuccess(await admin.from("reservations").select("starts_at").eq("id", earlier.reservationId).single(), "Load preserved start");
+  assert.equal(Date.parse(preserved.starts_at), Date.parse(`${date}T00:30:00Z`));
+});
+
+test("customers can request a booking without a phone and older clients remain compatible", { timeout: 60_000 }, async () => {
+  const bookingId = await makeBooking(users[0], slots[0]);
+  const booking = assertSuccess(await admin.from("bookings").select("phone_number").eq("id", bookingId).single(), "Load booking");
+  assert.equal(booking.phone_number, null);
+  assertSuccess(await users[1].rpc("request_booking", {
+    p_service_id: "fast-fade",
+    p_starts_at: slots[1].starts_at,
+    p_phone_number: "+38610000000",
+  }), "Create booking with older client");
+});
+
+test("declined requests remain visible until a replacement succeeds", { timeout: 60_000 }, async () => {
+  const declinedId = await makeBooking(users[0], slots[0]);
+  assertSuccess(await admin.rpc("admin_cancel_booking", { p_booking_id: declinedId }), "Decline request");
+  let bookings = assertSuccess(await users[0].rpc("get_my_bookings"), "Load declined request");
+  assert.equal(bookings.find((booking) => booking.booking_id === declinedId)?.status, "declined");
+  assert.equal((await reservationRecord((await bookingRecord(declinedId)).reservation_id)).status, "released");
+
+  assertRejected(await users[0].rpc("request_booking", {
+    p_service_id: "missing-service",
+    p_starts_at: slots[1].starts_at,
+  }), /service is unavailable/i);
+  bookings = assertSuccess(await users[0].rpc("get_my_bookings"), "Load request after failed replacement");
+  assert.ok(bookings.some((booking) => booking.booking_id === declinedId && booking.status === "declined"));
+
+  const replacementId = await makeBooking(users[0], slots[1]);
+  bookings = assertSuccess(await users[0].rpc("get_my_bookings"), "Load replacement");
+  assert.equal(bookings[0].booking_id, replacementId);
+  assert.equal(bookings[0].status, "pending");
+  assert.ok(!bookings.some((booking) => booking.booking_id === declinedId));
+  assert.equal((await bookingRecord(declinedId)).status, "cancelled");
+  assertRejected(await users[0].rpc("request_booking", {
+    p_service_id: "fast-fade",
+    p_starts_at: slots[2].starts_at,
+  }), /only one booking request/i);
+
+  assertSuccess(await users[0].rpc("cancel_my_booking", { p_booking_id: replacementId }), "Cancel own request");
+  bookings = assertSuccess(await users[0].rpc("get_my_bookings"), "Load cancelled request");
+  assert.equal(bookings.find((booking) => booking.booking_id === replacementId)?.status, "cancelled");
+  const confirmedId = await makeBooking(users[0], slots[2]);
+  await confirmBooking(confirmedId);
+  assertSuccess(await admin.rpc("admin_cancel_booking", { p_booking_id: confirmedId }), "Cancel confirmed appointment");
+  bookings = assertSuccess(await users[0].rpc("get_my_bookings"), "Load cancelled appointment");
+  assert.equal(bookings.find((booking) => booking.booking_id === confirmedId)?.status, "cancelled");
+});
+
+test("older clients also replace a declined request", { timeout: 60_000 }, async () => {
+  const declinedId = await makeBooking(users[0], slots[0]);
+  assertSuccess(await admin.rpc("admin_cancel_booking", { p_booking_id: declinedId }), "Decline request");
+  const replacementId = assertSuccess(await users[0].rpc("request_booking", {
+    p_service_id: "fast-fade",
+    p_starts_at: slots[1].starts_at,
+    p_phone_number: "+38610000000",
+  }), "Create replacement with older client");
+  const bookings = assertSuccess(await users[0].rpc("get_my_bookings"), "Load replacement");
+  assert.ok(bookings.some((booking) => booking.booking_id === replacementId && booking.status === "pending"));
+  assert.ok(!bookings.some((booking) => booking.booking_id === declinedId));
+});
+
+test("a confirmed booking blocks another request until cancellation", { timeout: 60_000 }, async () => {
+  const bookingId = await makeBooking(users[0], slots[0]);
+  await confirmBooking(bookingId);
+  for (const extra of [{}, { p_phone_number: "+38610000000" }]) {
+    const result = await users[0].rpc("request_booking", {
+      p_service_id: "fast-fade",
+      p_starts_at: slots[1].starts_at,
+      ...extra,
+    });
+    assert.equal(result.error?.code, "P2003");
+    assertRejected(result, /already have a confirmed booking/i);
+  }
+  assertSuccess(await users[0].rpc("request_reschedule", {
+    p_booking_id: bookingId,
+    p_starts_at: slots[2].starts_at,
+  }), "Request a reschedule");
+  assertRejected(await users[0].rpc("request_booking", {
+    p_service_id: "fast-fade", p_starts_at: slots[1].starts_at,
+  }), /already have a confirmed booking/i);
+  assertSuccess(await users[0].rpc("cancel_my_booking", { p_booking_id: bookingId }), "Cancel confirmed booking");
+  const cancelled = assertSuccess(await users[0].rpc("get_my_bookings"), "Load cancelled booking");
+  assert.equal(cancelled[0].booking_id, bookingId);
+  assert.equal(cancelled[0].status, "cancelled");
+  const replacementId = await makeBooking(users[0], slots[1]);
+  const bookings = assertSuccess(await users[0].rpc("get_my_bookings"), "Load new request");
+  assert.equal(bookings[0].booking_id, replacementId);
+  assert.equal(bookings[0].status, "pending");
+});
+
+test("barber-created bookings block new requests while pending requests stay first", { timeout: 60_000 }, async () => {
+  const pendingId = await makeBooking(users[0], slots[0]);
+  const manualId = await createManualBooking({
+    p_customer_id: userIds[0], p_walk_in_name: null,
+  });
+  let bookings = assertSuccess(await users[0].rpc("get_my_bookings"), "Load pending and manual bookings");
+  assert.equal(bookings[0].booking_id, pendingId);
+  assert.equal(bookings[0].status, "pending");
+  assertSuccess(await users[0].rpc("cancel_my_booking", { p_booking_id: pendingId }), "Cancel pending request");
+  bookings = assertSuccess(await users[0].rpc("get_my_bookings"), "Load manual booking");
+  assert.equal(bookings[0].booking_id, manualId);
+  assert.equal(bookings[0].status, "confirmed");
+  const result = await users[0].rpc("request_booking", {
+    p_service_id: "fast-fade", p_starts_at: slots[1].starts_at,
+  });
+  assert.equal(result.error?.code, "P2003");
+  assertRejected(result, /already have a confirmed booking/i);
 });
 
 test("admin overview includes pending bookings and reschedule requests across weeks", { timeout: 60_000 }, async () => {
@@ -242,6 +430,71 @@ test("admin calendar does not hide a week booking behind 100 newer records", { t
   }), "Load calendar with history");
   assert.ok(overview.bookings.some((booking) => booking.id === bookingId && booking.status === "confirmed"));
   assert.equal(overview.bookings.filter((booking) => booking.status === "cancelled").length, 100);
+});
+
+test("admin queue orders new bookings and reschedules by request time", { timeout: 60_000 }, async () => {
+  const confirmedId = await makeBooking(users[0], slots[0]);
+  await confirmBooking(confirmedId);
+  const rescheduleId = assertSuccess(await users[0].rpc("request_reschedule", {
+    p_booking_id: confirmedId,
+    p_starts_at: slots[1].starts_at,
+  }), "Request reschedule");
+  const pendingId = await makeBooking(users[1], slots[2]);
+  assertSuccess(await admin.from("bookings").update({ created_at: "2020-01-01T00:00:00Z" }).eq("id", confirmedId), "Set original booking time");
+  assertSuccess(await admin.from("bookings").update({ created_at: "2021-01-01T00:00:00Z" }).eq("id", pendingId), "Set pending request time");
+  assertSuccess(await admin.from("reschedule_requests").update({ created_at: "2022-01-01T00:00:00Z" }).eq("id", rescheduleId), "Set reschedule request time");
+  const overview = assertSuccess(await admin.rpc("admin_calendar_overview", {
+    p_week_start: addCalendarDays(testDate, -1),
+  }), "Load ordered requests");
+  assert.equal(overview.requests_ordered, true);
+  const pendingIndex = overview.bookings.findIndex((booking) => booking.id === pendingId);
+  const rescheduleIndex = overview.bookings.findIndex((booking) => booking.id === confirmedId);
+  assert.ok(pendingIndex >= 0 && rescheduleIndex >= 0 && pendingIndex < rescheduleIndex);
+});
+
+test("regular evening slots end by 21:00 and can be requested or rescheduled", { timeout: 60_000 }, async () => {
+  let finalFastFade;
+  for (const [serviceId, lastStart] of [
+    ["fast-fade", "20:30"],
+    ["sisanje", "20:00"],
+    ["sisanje-brada", "19:45"],
+  ]) {
+    const available = assertSuccess(await anonymous.rpc("get_available_slots", {
+      p_service_id: serviceId,
+      p_date: testDate,
+    }), "Load evening availability");
+    const last = available.at(-1);
+    assert.ok(last, "The isolated test day must have available slots");
+    assert.equal(localDateTimeInSalon(last.starts_at), `${testDate}T${lastStart}`);
+    assert.equal(localDateTimeInSalon(last.ends_at), `${testDate}T21:00`);
+    const first = assertSuccess(await anonymous.rpc("get_first_available_slots", {
+      p_service_id: serviceId,
+      p_from_date: testDate,
+      p_days: 1,
+    }), "Load batched evening availability");
+    assert.equal(first.at(-1)?.starts_at, last.starts_at);
+    if (serviceId === "fast-fade") finalFastFade = last;
+  }
+
+  assert.ok(finalFastFade);
+  const beyondClosing = new Date(Date.parse(finalFastFade.starts_at) + 15 * 60_000).toISOString();
+  assertRejected(await users[1].rpc("request_booking", {
+    p_service_id: "fast-fade",
+    p_starts_at: beyondClosing,
+  }), /selected time is not available/i);
+
+  const eveningBooking = await makeBooking(users[1], finalFastFade);
+  assertSuccess(await users[1].rpc("cancel_my_booking", { p_booking_id: eveningBooking }), "Cancel evening test booking");
+  const bookingId = await makeBooking(users[0], slots[0]);
+  await confirmBooking(bookingId);
+  assertRejected(await users[0].rpc("request_reschedule", {
+    p_booking_id: bookingId,
+    p_starts_at: beyondClosing,
+  }), /selected time is not available/i);
+  assertSuccess(await users[0].rpc("request_reschedule", {
+    p_booking_id: bookingId,
+    p_starts_at: finalFastFade.starts_at,
+  }), "Request an evening reschedule");
 });
 
 test("batched availability matches daily results for each service", { timeout: 60_000 }, async () => {
@@ -297,7 +550,6 @@ test("simultaneous requests cannot reserve the same appointment twice", { timeou
     users[index % users.length].rpc("request_booking", {
       p_service_id: "fast-fade",
       p_starts_at: slots[0].starts_at,
-      p_phone_number: "+38610000000",
     }),
   ));
   attempts.forEach(assertNoDeadlock);
@@ -317,7 +569,6 @@ test("one customer cannot create concurrent pending requests at different times"
   const attempts = await Promise.all(slots.map((slot) => users[0].rpc("request_booking", {
     p_service_id: "fast-fade",
     p_starts_at: slot.starts_at,
-    p_phone_number: "+38610000000",
   })));
   attempts.forEach(assertNoDeadlock);
   assert.equal(attempts.filter((result) => !result.error).length, 1);
@@ -527,47 +778,58 @@ test("a successful admin edit changes the booking and releases its proposed resc
   assert.equal((await reservationRecord(request.reservation_id)).status, "released");
 });
 
-test("deleting exceptional availability cannot race with a new booking", { timeout: 60_000 }, async () => {
-  let sunday = addCalendarDays(testDate, 5);
-  let id;
-  for (let week = 0; week < 12; week += 1) {
-    const result = await admin.rpc("admin_create_availability", {
-      p_starts_at: `${sunday}T12:00`,
-      p_ends_at: `${sunday}T13:00`,
-    });
-    if (!result.error) {
-      id = result.data;
-      availabilityIds.add(id);
-      break;
+test("legacy extra availability does not open customer booking or rescheduling", { timeout: 60_000 }, async () => {
+  const exceptions = [];
+  for (const [firstDate, start, end] of [
+    [addCalendarDays(testDate, 5), "12:00", "13:00"],
+    [testDate, "21:00", "22:00"],
+  ]) {
+    let date = firstDate;
+    let id;
+    for (let week = 0; week < 12; week += 1) {
+      const result = await admin.rpc("admin_create_availability", {
+        p_starts_at: `${date}T${start}`,
+        p_ends_at: `${date}T${end}`,
+      });
+      if (!result.error) {
+        id = result.data;
+        availabilityIds.add(id);
+        break;
+      }
+      if (!/overlap/i.test(result.error.message)) assert.fail(result.error.message);
+      date = addCalendarDays(date, 7);
     }
-    if (!/overlap/i.test(result.error.message)) assert.fail(result.error.message);
-    sunday = addCalendarDays(sunday, 7);
-  }
-  assert.ok(id, "Could not create isolated test availability");
-  const available = assertSuccess(await anonymous.rpc("get_available_slots", {
-    p_service_id: "fast-fade",
-    p_date: sunday,
-  }), "Load exceptional availability");
-  const testSlot = available.find((slot) =>
-    localDateTimeInSalon(slot.starts_at) >= `${sunday}T12:00` &&
-    localDateTimeInSalon(slot.ends_at) <= `${sunday}T13:00`,
-  );
-  assert.ok(testSlot, "Test availability has no free slots");
-  const outcomes = await Promise.all([
-    admin.rpc("admin_delete_availability", { p_availability_id: id }),
-    users[0].rpc("request_booking", {
+    assert.ok(id, "Could not create isolated legacy availability");
+    const record = assertSuccess(
+      await admin.from("availability_exceptions").select("starts_at").eq("id", id).single(),
+      "Load legacy availability",
+    );
+    exceptions.push({ date, startsAt: record.starts_at });
+
+    const available = assertSuccess(await anonymous.rpc("get_available_slots", {
       p_service_id: "fast-fade",
-      p_starts_at: testSlot.starts_at,
-      p_phone_number: "+38610000000",
-    }),
-  ]);
-  outcomes.forEach(assertNoDeadlock);
-  assert.equal(outcomes.filter((result) => !result.error).length, 1);
-  if (outcomes[0].error) assertRejected(outcomes[0], /contains active bookings/i);
-  if (outcomes[1].error) assertRejected(outcomes[1], /selected time is not available/i);
-  const remaining = assertSuccess(
-    await admin.from("availability_exceptions").select("id").eq("id", id),
-    "Load test availability",
-  );
-  assert.equal(remaining.length, outcomes[1].error ? 0 : 1);
+      p_date: date,
+    }), "Load daily availability");
+    assert.ok(!available.some((slot) => Date.parse(slot.starts_at) === Date.parse(record.starts_at)));
+    if (start === "12:00") {
+      assert.deepEqual(available, []);
+      assert.deepEqual(assertSuccess(await anonymous.rpc("get_first_available_slots", {
+        p_service_id: "fast-fade", p_from_date: date, p_days: 1,
+      }), "Load closed-day availability"), []);
+    }
+    assertRejected(await users[1].rpc("request_booking", {
+      p_service_id: "fast-fade",
+      p_starts_at: record.starts_at,
+    }), /selected time is not available/i);
+  }
+
+  const bookingId = await makeBooking(users[0], slots[0]);
+  await confirmBooking(bookingId);
+  for (const { startsAt } of exceptions) {
+    assertRejected(await users[0].rpc("request_reschedule", {
+      p_booking_id: bookingId,
+      p_starts_at: startsAt,
+    }), /selected time is not available/i);
+  }
+  assert.equal((await bookingRecord(bookingId)).status, "confirmed");
 });

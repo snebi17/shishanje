@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { Buffer } from "node:buffer";
 
 import { adminRecipients, sendBookingEmail, type BookingEmail } from "./delivery.ts";
+import { sendGmailEmail, type GmailTransportFactory } from "./gmail.ts";
 
 export type WorkerConfig = {
   secret?: string;
@@ -9,6 +10,9 @@ export type WorkerConfig = {
   serviceKey?: string;
   apiKey?: string;
   from?: string;
+  provider?: string;
+  gmailAddress?: string;
+  gmailAppPassword?: string;
   adminEmails?: string;
 };
 
@@ -37,6 +41,7 @@ export async function handleBookingEmails(
   config: WorkerConfig,
   createStore: (url: string, serviceKey: string) => EmailStore,
   send: typeof fetch = fetch,
+  createGmailTransport?: GmailTransportFactory,
 ): Promise<Response> {
   if (!config.secret || !/^[A-Za-z0-9_-]{32,128}$/.test(config.secret)) {
     return new Response("Worker is not configured.", { status: 503 });
@@ -45,7 +50,14 @@ export async function handleBookingEmails(
   if (request.method !== "POST" || !sameSecret(authorization, `Bearer ${config.secret}`)) {
     return new Response("Unauthorized.", { status: 401 });
   }
-  if (!config.url || !config.serviceKey || !config.apiKey || !config.from) {
+  const provider = config.provider ?? "resend";
+  const gmailPassword = config.gmailAppPassword?.replace(/\s/g, "");
+  if (!config.url || !config.serviceKey
+    || (provider !== "gmail" && provider !== "resend")
+    || (provider === "resend" && (!config.apiKey || !config.from))
+    || (provider === "gmail" && (!config.gmailAddress
+      || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(config.gmailAddress)
+      || !gmailPassword || !createGmailTransport))) {
     return new Response("Worker is not configured.", { status: 503 });
   }
 
@@ -74,15 +86,28 @@ export async function handleBookingEmails(
   const recipient = outstanding[0] ?? null;
   try {
     if (!deliveryError && recipient !== null) {
-      await sendBookingEmail(notification, recipient, config.from, config.apiKey, send);
+      if (provider === "gmail" && config.gmailAddress && gmailPassword && createGmailTransport) {
+        await sendGmailEmail(notification, recipient, config.gmailAddress, gmailPassword, createGmailTransport);
+      } else if (provider === "resend" && config.from && config.apiKey) {
+        await sendBookingEmail(notification, recipient, config.from, config.apiKey, send);
+      } else {
+        throw new Error("Email provider is not configured.");
+      }
     }
   } catch (error) {
-    deliveryError = error instanceof Error && (
+    const errorCode = typeof error === "object" && error !== null && "code" in error
+      ? error.code
+      : null;
+    deliveryError = provider === "gmail" && errorCode === "EAUTH"
+      ? "Gmail authentication failed."
+      : error instanceof Error && (
       /^Email provider returned HTTP \d{3}\.$/.test(error.message) ||
       error.message === "The recipient email address is missing or invalid." ||
       error.message === "Unknown booking notification type." ||
-      error.message === "The appointment time is invalid."
-    ) ? error.message : "Email delivery failed or timed out.";
+      error.message === "The appointment time is invalid." ||
+      error.message === "Gmail did not accept the recipient." ||
+      error.message === "Email provider is not configured."
+      ) ? error.message : "Email delivery failed or timed out.";
     console.error(deliveryError);
   }
 

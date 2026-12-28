@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { adminRecipients, sendBookingEmail } from "../supabase/functions/booking-emails/delivery.ts";
+import { sendGmailEmail } from "../supabase/functions/booking-emails/gmail.ts";
 import { handleBookingEmails } from "../supabase/functions/booking-emails/worker.ts";
 
 const event = {
@@ -64,6 +65,42 @@ test("a rejected reschedule email explains that the original booking remains con
   );
   assert.match(text, /Proposed time:/);
   assert.match(text, /original appointment remains confirmed/);
+});
+
+test("Gmail delivery uses encrypted SMTP and preserves the bilingual email", async () => {
+  let options;
+  let message;
+  let closed = false;
+  await sendGmailEmail(event, "a@example.com", "salon@gmail.com", "test-app-password", (input) => {
+    options = input;
+    return {
+      sendMail: async (mail) => {
+        message = mail;
+        return { accepted: ["a@example.com"], rejected: [] };
+      },
+      close: () => { closed = true; },
+    };
+  });
+  assert.equal(options.host, "smtp.gmail.com");
+  assert.equal(options.port, 465);
+  assert.equal(options.secure, true);
+  assert.deepEqual(options.auth, { user: "salon@gmail.com", pass: "test-app-password" });
+  assert.equal(message.from, "salon@gmail.com");
+  assert.equal(message.to, "a@example.com");
+  assert.ok(message.signal instanceof AbortSignal);
+  assert.match(message.text, /Nova zahteva za rezervacijo/);
+  assert.match(message.text, /New booking request/);
+  assert.match(message.text, /16:15/);
+  assert.ok(closed);
+});
+
+test("Gmail rejects incomplete delivery and closes the transport on failure", async () => {
+  let closed = false;
+  await assert.rejects(sendGmailEmail(event, "a@example.com", "salon@gmail.com", "test-password", () => ({
+    sendMail: async () => ({ accepted: [], rejected: ["a@example.com"] }),
+    close: () => { closed = true; },
+  })), /did not accept/);
+  assert.ok(closed);
 });
 
 const config = {
@@ -137,4 +174,58 @@ test("customer mail does not depend on configured admin addresses", async () => 
   }), async () => new Response(null, { status: 200 }));
   assert.equal(response.status, 200);
   assert.equal(outcome.p_recipient, "customer@example.com");
+});
+
+test("Gmail worker delivers without Resend credentials and records the recipient", async () => {
+  let options;
+  let message;
+  let outcome;
+  const gmailConfig = {
+    ...config, provider: "gmail", gmailAddress: "salon@gmail.com",
+    gmailAppPassword: "abcd efgh ijkl mnop", apiKey: undefined, from: undefined,
+  };
+  const response = await handleBookingEmails(request(), gmailConfig, () => ({
+    claim: async () => ({ ...event, audience: "customer", event_type: "booking_accepted" }),
+    finish: async (result) => { outcome = result; return true; },
+  }), () => assert.fail("Gmail must not call Resend"), (input) => {
+    options = input;
+    return {
+      sendMail: async (mail) => { message = mail; return { accepted: [mail.to], rejected: [] }; },
+      close: () => {},
+    };
+  });
+  assert.equal(response.status, 200);
+  assert.equal(options.auth.pass, "abcdefghijklmnop");
+  assert.equal(message.to, "customer@example.com");
+  assert.equal(outcome.p_recipient, "customer@example.com");
+  assert.equal(outcome.p_sent, true);
+});
+
+test("Gmail authentication errors are sanitized and retried", async () => {
+  let outcome;
+  const response = await handleBookingEmails(request(), {
+    ...config, provider: "gmail", gmailAddress: "salon@gmail.com", gmailAppPassword: "test-password",
+  }, () => ({
+    claim: async () => event,
+    finish: async (result) => { outcome = result; return true; },
+  }), fetch, () => ({
+    sendMail: async () => { throw Object.assign(new Error("secret test-password"), { code: "EAUTH" }); },
+    close: () => {},
+  }));
+  assert.equal(response.status, 502);
+  assert.equal(outcome.p_sent, false);
+  assert.equal(outcome.p_error, "Gmail authentication failed.");
+  assert.equal(outcome.p_recipient, null);
+});
+
+test("Gmail configuration and provider choice fail before claiming mail", async () => {
+  const failStore = () => assert.fail("Queue must not be accessed");
+  for (const overrides of [
+    { provider: "gmail", gmailAddress: "salon@gmail.com" },
+    { provider: "gmail", gmailAddress: "invalid", gmailAppPassword: "test-password" },
+    { provider: "unknown" },
+  ]) {
+    const response = await handleBookingEmails(request(), { ...config, ...overrides }, failStore);
+    assert.equal(response.status, 503);
+  }
 });

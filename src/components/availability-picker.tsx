@@ -1,8 +1,9 @@
 "use client";
 
-import { startTransition, useCallback, useEffect, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import Pagination from "@/components/pagination";
+import { mutedText, secondaryButton } from "@/components/ui";
 import { addCalendarDays, calendarDateInTimeZone, findFirstAvailableDay } from "@/lib/availability-search";
 import { SALON_TIME_ZONE } from "@/lib/format";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -12,6 +13,22 @@ type Language = "sl" | "en";
 type PickerError = { kind: "timeout" | "unavailable" } | { kind: "request"; message: string };
 
 class ServiceUnavailableError extends Error {}
+
+const desktopQuery = "(min-width: 48rem)";
+
+function subscribeToDesktopChange(callback: () => void) {
+  const media = window.matchMedia(desktopQuery);
+  media.addEventListener("change", callback);
+  return () => media.removeEventListener("change", callback);
+}
+
+function isDesktop() {
+  return window.matchMedia(desktopQuery).matches;
+}
+
+function isServerDesktop() {
+  return false;
+}
 
 const words = {
   sl: {
@@ -43,6 +60,7 @@ const words = {
 } as const;
 
 export default function AvailabilityPicker({
+  dateInputId,
   serviceId,
   language,
   selectedSlot,
@@ -50,6 +68,7 @@ export default function AvailabilityPicker({
   onLoadingChange,
   active = true,
 }: {
+  dateInputId: string;
   serviceId: string;
   language: Language;
   selectedSlot: Slot | null;
@@ -59,7 +78,7 @@ export default function AvailabilityPicker({
 }) {
   const [date, setDate] = useState("");
   const [slots, setSlots] = useState<Slot[]>([]);
-  const [page, setPage] = useState(0);
+  const [pageAnchor, setPageAnchor] = useState(0);
   const [loading, setLoading] = useState<"search" | "date" | null>(null);
   const [error, setError] = useState<PickerError | null>(null);
   const [today, setToday] = useState("");
@@ -68,6 +87,9 @@ export default function AvailabilityPicker({
   const lastLoadedAt = useRef(0);
   const wasActive = useRef(active);
   const t = words[language];
+  const pageSize = useSyncExternalStore(subscribeToDesktopChange, isDesktop, isServerDesktop) ? 30 : 6;
+  const pages = Math.ceil(slots.length / pageSize);
+  const page = Math.min(Math.floor(pageAnchor / pageSize), Math.max(0, pages - 1));
 
   useEffect(() => {
     const updateToday = () => {
@@ -86,7 +108,7 @@ export default function AvailabilityPicker({
     const timeout = window.setTimeout(() => controller.abort("timeout"), 20_000);
     setDate(requestedDate ?? "");
     setSlots([]);
-    setPage(0);
+    setPageAnchor(0);
     setError(null);
     setLoading(requestedDate ? "date" : "search");
     onLoadingChange(true);
@@ -136,7 +158,7 @@ export default function AvailabilityPicker({
       if (preservedSlot) {
         const index = result.slots.findIndex((slot) => slot.starts_at === preservedSlot.starts_at);
         if (index < 0) onSelect(null);
-        else setPage(Math.floor(index / 6));
+        else setPageAnchor(index);
       }
     } catch (requestError) {
       if (activeRequest.current !== controller) return;
@@ -195,7 +217,7 @@ export default function AvailabilityPicker({
       request?.abort();
       setDate("");
       setSlots([]);
-      setPage(0);
+      setPageAnchor(0);
       setLoading(null);
       setError(null);
       onLoadingChange(false);
@@ -203,37 +225,38 @@ export default function AvailabilityPicker({
   }
 
   return (
-    <div className="availability-picker">
-      <label className="field-label" htmlFor={`availability-date-${serviceId}`}>{t.date}</label>
-      <div className="date-controls">
-        <button type="button" className="button button-light" aria-label={t.previousDay} disabled={!today || !date || date <= today} onClick={() => chooseDate(addCalendarDays(date, -1))}>‹</button>
-        <input id={`availability-date-${serviceId}`} className="date-input" type="date" min={today || undefined} disabled={!today} value={date} onChange={(event) => chooseDate(event.target.value)} />
-        <button type="button" className="button button-light" aria-label={t.nextDay} disabled={!date} onClick={() => chooseDate(addCalendarDays(date, 1))}>›</button>
+    <div className="@container">
+      <label className="my-3 mb-2 block text-[13px] font-semibold text-[#34453f]" htmlFor={dateInputId}>{t.date}</label>
+      <div className="grid grid-cols-[44px_minmax(0,1fr)_44px] gap-2">
+        <button type="button" className={`${secondaryButton} !px-0 !text-[22px]`} aria-label={t.previousDay} disabled={!today || !date || date <= today} onClick={() => chooseDate(addCalendarDays(date, -1))}>‹</button>
+        <input id={dateInputId} className="min-h-11 min-w-0 w-full border border-[#d8ddd2] bg-white px-3 text-[#25332e]" type="date" min={today || undefined} disabled={!today} value={date} onChange={(event) => chooseDate(event.target.value)} />
+        <button type="button" className={`${secondaryButton} !px-0 !text-[22px]`} aria-label={t.nextDay} disabled={!date} onClick={() => chooseDate(addCalendarDays(date, 1))}>›</button>
       </div>
-      <span className="field-label">{SALON_TIME_ZONE}</span>
-      {loading ? (
-        <p className="loading" role="status">{loading === "search" ? t.searching : t.loading}</p>
-      ) : error ? (
-        <div className="empty-state" role="alert">
-          {error.kind === "request" ? error.message : t[error.kind]}
-          <button type="button" className="text-button retry-search" onClick={() => { onSelect(null); void load(); }}>{t.retry}</button>
-        </div>
-      ) : date && slots.length ? (
-        <>
-          <div className="slot-list">
-            {slots.slice(page * 6, page * 6 + 6).map((slot) => (
-              <button className="slot-button" type="button" key={slot.starts_at} aria-pressed={selectedSlot?.starts_at === slot.starts_at} onClick={() => onSelect(slot)}>
-                {new Intl.DateTimeFormat(language === "sl" ? "sl-SI" : "en-GB", {
-                  timeZone: SALON_TIME_ZONE, hour: "2-digit", minute: "2-digit",
-                }).format(new Date(slot.starts_at))}
-              </button>
-            ))}
+      <div className="mt-4">
+        {loading ? (
+          <p className={mutedText} role="status">{loading === "search" ? t.searching : t.loading}</p>
+        ) : error ? (
+          <div className="border border-dashed border-[#c9cdbf] p-3 text-[13px] leading-relaxed text-[#5c6e65]" role="alert">
+            {error.kind === "request" ? error.message : t[error.kind]}
+            <button type="button" className={`${secondaryButton} mt-2 text-left`} onClick={() => { onSelect(null); void load(); }}>{t.retry}</button>
           </div>
-          <Pagination page={page} pages={Math.ceil(slots.length / 6)} onChange={setPage} previous={t.previous} next={t.next} />
-        </>
-      ) : date ? (
-        <div className="empty-state">{t.empty}</div>
-      ) : null}
+        ) : date && slots.length ? (
+          <>
+            <div className="grid grid-cols-3 gap-2 md:@min-[304px]:grid-cols-6">
+              {slots.slice(page * pageSize, (page + 1) * pageSize).map((slot, index) => (
+                <button className="min-h-11 min-w-0 border border-[#d8ddd2] bg-white px-2 text-[13px] font-semibold text-[#25332e] transition-colors hover:not-disabled:border-[#9aafa0] aria-pressed:border-[#84a18e] aria-pressed:bg-[#e3efe3] aria-pressed:text-[#245a48]" type="button" key={slot.starts_at} aria-pressed={selectedSlot?.starts_at === slot.starts_at} onClick={() => { setPageAnchor(page * pageSize + index); onSelect(slot); }}>
+                  {new Intl.DateTimeFormat(language === "sl" ? "sl-SI" : "en-GB", {
+                    timeZone: SALON_TIME_ZONE, hour: "2-digit", minute: "2-digit",
+                  }).format(new Date(slot.starts_at))}
+                </button>
+              ))}
+            </div>
+            <Pagination page={page} pages={pages} onChange={(nextPage) => setPageAnchor(nextPage * pageSize)} previous={t.previous} next={t.next} />
+          </>
+        ) : date ? (
+          <div className="border border-dashed border-[#c9cdbf] p-3 text-[13px] leading-relaxed text-[#5c6e65]">{t.empty}</div>
+        ) : null}
+      </div>
     </div>
   );
 }

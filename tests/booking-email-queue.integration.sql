@@ -9,6 +9,8 @@ declare
   v_booking_id uuid;
   v_second_booking_id uuid;
   v_request_id uuid;
+  v_manual_id uuid;
+  v_walk_in_id uuid;
   v_date date := (now() at time zone 'Europe/Ljubljana')::date + 400;
   v_slots timestamptz[] := '{}'::timestamptz[];
   v_slot timestamptz;
@@ -16,7 +18,7 @@ declare
   v_second record;
   v_count integer;
 begin
-  if has_function_prreturn { valid: false, status: 400, error: 'Token is required.' };ivilege('anon', 'public.claim_booking_emails(integer)', 'execute')
+  if has_function_privilege('anon', 'public.claim_booking_emails(integer)', 'execute')
      or has_function_privilege('authenticated', 'public.claim_booking_emails(integer)', 'execute')
      or has_function_privilege('anon', 'public.finish_booking_email(uuid,uuid,boolean,text,text,boolean)', 'execute')
      or has_function_privilege('authenticated', 'public.finish_booking_email(uuid,uuid,boolean,text,text,boolean)', 'execute') then
@@ -48,7 +50,7 @@ begin
   );
   perform set_config('request.jwt.claim.sub', '', true);
   perform set_config('request.jwt.claims', jsonb_build_object('sub', v_user_id, 'role', 'authenticated')::text, true);
-  v_booking_id := public.request_booking('fast-fade', v_slots[1], '+38610000000');
+  v_booking_id := public.request_booking('fast-fade', v_slots[1]);
 
   perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
   perform public.admin_accept_booking(v_booking_id);
@@ -66,7 +68,7 @@ begin
 
   perform set_config('request.jwt.claims', jsonb_build_object('sub', v_user_id, 'role', 'authenticated')::text, true);
   perform public.cancel_my_booking(v_booking_id);
-  v_second_booking_id := public.request_booking('fast-fade', v_slots[1], '+38610000000');
+  v_second_booking_id := public.request_booking('fast-fade', v_slots[1]);
   perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
   perform public.admin_cancel_booking(v_second_booking_id);
 
@@ -108,6 +110,22 @@ begin
     where id = v_second.id and status = 'sent' and 'admin@example.com' = any(delivered_recipients)
   ) then
     raise exception 'Email retry or completion state is incorrect.';
+  end if;
+
+  v_manual_id := public.admin_create_booking(
+    v_user_id, v_user_id, null, null, 'fast-fade',
+    v_slots[1] at time zone 'Europe/Ljubljana'
+  );
+  v_walk_in_id := public.admin_create_booking(
+    v_user_id, null, 'Walk-in test', null, 'fast-fade',
+    v_slots[2] at time zone 'Europe/Ljubljana'
+  );
+  perform public.admin_edit_booking(v_walk_in_id, 'fast-fade', v_slots[3] at time zone 'Europe/Ljubljana');
+  perform public.admin_cancel_booking(v_walk_in_id);
+  if (select count(*) from salon_private.booking_email_queue
+      where booking_id = v_manual_id and event_type = 'booking_accepted' and audience = 'customer') <> 1
+     or exists (select 1 from salon_private.booking_email_queue where booking_id = v_walk_in_id) then
+    raise exception 'Manual booking email events are incorrect.';
   end if;
 end;
 $$;

@@ -38,7 +38,15 @@ test("positions bookings on quarter-hours and uses their actual durations", () =
   assert.deepEqual(segments.map(({ topMinutes, durationMinutes }) => [topMinutes, durationMinutes]), [
     [555, 30], [600, 60], [675, 75],
   ]);
-  assert.deepEqual(calendarHours(segments), { start: 9, end: 20 });
+  assert.deepEqual(calendarHours(segments), { start: 9, end: 21 });
+});
+
+test("calendar shows regular hours through 21:00 and extends for later bookings", () => {
+  assert.deepEqual(calendarHours([]), { start: 10, end: 21 });
+  const segments = segmentsForDay([
+    event("late", "2027-01-07T20:30:00Z", "2027-01-07T21:15:00Z"),
+  ], "2027-01-07");
+  assert.deepEqual(calendarHours(segments), { start: 10, end: 23 });
 });
 
 test("splits bookings at salon midnight without losing duration", () => {

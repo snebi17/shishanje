@@ -1,4 +1,5 @@
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient } from "@supabase/supabase-js";
+import nodemailer from "nodemailer";
 
 import { handleBookingEmails } from "./worker.ts";
 
@@ -10,6 +11,9 @@ Deno.serve((request: Request): Promise<Response> => handleBookingEmails(
     serviceKey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),
     apiKey: Deno.env.get("RESEND_API_KEY"),
     from: Deno.env.get("RESEND_FROM_EMAIL"),
+    provider: Deno.env.get("BOOKING_EMAIL_PROVIDER"),
+    gmailAddress: Deno.env.get("GMAIL_ADDRESS")?.trim(),
+    gmailAppPassword: Deno.env.get("GMAIL_APP_PASSWORD"),
     adminEmails: Deno.env.get("ADMIN_GOOGLE_EMAILS"),
   },
   (url, serviceKey) => {
@@ -29,4 +33,6 @@ Deno.serve((request: Request): Promise<Response> => handleBookingEmails(
       },
     };
   },
+  fetch,
+  (options) => nodemailer.createTransport(options),
 ));

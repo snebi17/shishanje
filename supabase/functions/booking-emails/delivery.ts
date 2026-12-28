@@ -36,13 +36,10 @@ async function idempotencyKey(id: string, recipient: string): Promise<string> {
   return `booking/${id}/${hex}`;
 }
 
-export async function sendBookingEmail(
+export function composeBookingEmail(
   notification: BookingEmail,
   recipient: string,
-  from: string,
-  apiKey: string,
-  send: typeof fetch = fetch,
-): Promise<void> {
+): { subject: string; text: string } {
   const message = messages[notification.event_type];
   if (!message) throw new Error("Unknown booking notification type.");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
@@ -58,6 +55,17 @@ export async function sendBookingEmail(
   const slDetail = notification.event_type === "reschedule_rejected" ? "\nPrvotni termin ostaja potrjen." : "";
   const enDetail = notification.event_type === "reschedule_rejected" ? "\nYour original appointment remains confirmed." : "";
   const text = `${message.sl}\n${customer}${notification.service_name} — ${proposal ? "Predlagani termin: " : ""}${format("sl-SI")}${slDetail}\n\n${message.en}\n${customer}${notification.service_name} — ${proposal ? "Proposed time: " : ""}${format("en-GB")}${enDetail}\n\nEurope/Ljubljana`;
+  return { subject: `${message.sl} / ${message.en}`, text };
+}
+
+export async function sendBookingEmail(
+  notification: BookingEmail,
+  recipient: string,
+  from: string,
+  apiKey: string,
+  send: typeof fetch = fetch,
+): Promise<void> {
+  const { subject, text } = composeBookingEmail(notification, recipient);
   const response = await send("https://api.resend.com/emails", {
     method: "POST",
     headers: {
@@ -65,7 +73,7 @@ export async function sendBookingEmail(
       "Content-Type": "application/json",
       "Idempotency-Key": await idempotencyKey(notification.id, recipient),
     },
-    body: JSON.stringify({ from, to: [recipient], subject: `${message.sl} / ${message.en}`, text }),
+    body: JSON.stringify({ from, to: [recipient], subject, text }),
     signal: AbortSignal.timeout(4000),
   });
   if (!response.ok) throw new Error(`Email provider returned HTTP ${response.status}.`);
