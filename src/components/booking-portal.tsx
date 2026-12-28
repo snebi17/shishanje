@@ -16,7 +16,7 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import AvailabilityPicker, { type Slot } from "@/components/availability-picker";
 import { Toast, useToast } from "@/components/toast";
-import { AppHeader, confirmedBadgeColors, LanguageSwitch, mutedText, NavIcon, pageWidth, panelClass, primaryButton, secondaryButton, type Language } from "@/components/ui";
+import { AppHeader, confirmedBadgeColors, LanguageSwitch, mutedText, pageWidth, panelClass, primaryButton, secondaryButton, type Language } from "@/components/ui";
 
 type Service = { id: string; name: string; duration_minutes: number };
 
@@ -35,7 +35,6 @@ const defaultServices: Service[] = [
 const copy = {
   sl: {
     navBook: "Rezerviraj",
-    navAccount: "Moji termini",
     signIn: "Prijava z Googlom",
     signOut: "Odjava",
     serviceLabel: "Izberite storitev",
@@ -56,8 +55,6 @@ const copy = {
     confirmedLimit: "Že imate potrjen termin. Novega lahko rezervirate po obisku ali odpovedi.",
     rescheduleSuccess: "Predlog za nov termin je poslan brivcu.",
     cancelSuccess: "Termin je odpovedan.",
-    accountEmpty: "Za ta račun še ni rezervacij.",
-    accountSignIn: "Za ogled svojih terminov se prijavite z Googlom.",
     loadingBookings: "Nalaganje terminov …",
     pending: "Čaka na potrditev",
     confirmed: "Potrjeno",
@@ -74,10 +71,16 @@ const copy = {
     review: "Pregled",
     selectTime: "Izberi termin",
     noTime: "Še ni izbran",
+    guideTitle: "Kako poteka rezervacija",
+    guideChoose: "Izberite in pošljite",
+    guideChooseDetails: "Izberite storitev in termin ter pošljite zahtevo.",
+    guideApproval: "Počakajte na potrditev",
+    guideApprovalDetails: "Izbrani čas je rezerviran, dokler brivec ne odloči. Termin je potrjen, ko brivec sprejme zahtevo.",
+    guideChanges: "Sprememba ali odpoved",
+    guideChangesDetails: "Zahtevo ali potrjeni termin lahko odpoveste do 2 uri pred začetkom. Za potrjeni termin lahko do takrat predlagate drugo uro. Spremembo mora potrditi brivec; do takrat velja prvotni termin.",
   },
   en: {
     navBook: "Book a visit",
-    navAccount: "My bookings",
     signIn: "Sign in with Google",
     signOut: "Sign out",
     serviceLabel: "Choose a service",
@@ -98,8 +101,6 @@ const copy = {
     confirmedLimit: "You already have a confirmed appointment. You can book another after your visit or cancellation.",
     rescheduleSuccess: "Your new-time request has been sent to the barber.",
     cancelSuccess: "Your appointment has been cancelled.",
-    accountEmpty: "There are no bookings for this account yet.",
-    accountSignIn: "Sign in with Google to see your bookings.",
     loadingBookings: "Loading bookings …",
     pending: "Awaiting approval",
     confirmed: "Confirmed",
@@ -116,6 +117,13 @@ const copy = {
     review: "Review",
     selectTime: "Choose a time",
     noTime: "Not selected",
+    guideTitle: "How booking works",
+    guideChoose: "Choose and request",
+    guideChooseDetails: "Choose a service and time, then send your request.",
+    guideApproval: "Wait for approval",
+    guideApprovalDetails: "Your chosen time is held while the barber reviews your request. Your appointment is confirmed once it is accepted.",
+    guideChanges: "Changes and cancellations",
+    guideChangesDetails: "You can cancel a request or confirmed appointment up to 2 hours before it starts. You can also request a new time for a confirmed appointment until then. The barber must approve the change; your original appointment stays confirmed in the meantime.",
   },
 } as const;
 
@@ -149,6 +157,7 @@ export default function BookingPortal() {
   const { notice, showToast, clearToast } = useToast();
   const currentUserId = useRef<string | null>(null);
   const bookingRequest = useRef(0);
+  const scrollToBooking = useRef(false);
 
   const t = copy[language];
   const configured = isSupabaseConfigured();
@@ -159,14 +168,24 @@ export default function BookingPortal() {
   );
   const pendingBooking = bookings.some((booking) => booking.status === "pending");
   const confirmedBooking = bookings.some((booking) => booking.status === "confirmed");
+  const activeBooking = bookings.find((booking) => booking.status === "pending")
+    ?? bookings.find((booking) => booking.status === "confirmed");
   const bookingFormDisabled = Boolean(user && (loadingBookings || pendingBooking || confirmedBooking));
-  const showBookingSection = !user || loadingBookings || bookings.length > 0;
+  const showBookingSection = Boolean(user && (loadingBookings || activeBooking));
+
+  useEffect(() => {
+    if (scrollToBooking.current && activeBooking && !loadingBookings) {
+      scrollToBooking.current = false;
+      document.getElementById("my-bookings")?.scrollIntoView({ block: "start" });
+    }
+  }, [activeBooking, loadingBookings]);
 
   const updateUser = useCallback((nextUser: User | null) => {
     const nextId = nextUser?.id ?? null;
     if (currentUserId.current !== nextId) {
       currentUserId.current = nextId;
       bookingRequest.current += 1;
+      scrollToBooking.current = false;
       setBookings([]);
       setLoadingBookings(Boolean(nextId));
       setAdminUserId(null);
@@ -187,21 +206,23 @@ export default function BookingPortal() {
     return () => { active = false; };
   }, [showToast, user]);
   const loadBookings = useCallback(async (silent = false) => {
-    if (!configured || !userId || currentUserId.current !== userId) return;
+    if (!configured || !userId || currentUserId.current !== userId) return false;
     const requestId = ++bookingRequest.current;
     if (!silent) setLoadingBookings(true);
     try {
       const { data, error } = await createSupabaseBrowserClient().rpc("get_my_bookings");
-      if (requestId !== bookingRequest.current) return;
+      if (requestId !== bookingRequest.current) return false;
       if (error) {
         showToast(error.message, true);
-        return;
+        return false;
       }
       setBookings(data ?? []);
+      return true;
     } catch (error) {
       if (requestId === bookingRequest.current) {
         showToast(error instanceof Error ? error.message : "Could not load bookings.", true);
       }
+      return false;
     } finally {
       if (requestId === bookingRequest.current) setLoadingBookings(false);
     }
@@ -268,7 +289,10 @@ export default function BookingPortal() {
     setSubmitting(true);
     const { error } = await createSupabaseBrowserClient().auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: `${window.location.origin}/auth/callback` },
+      options: {
+        redirectTo: `${window.location.origin}/auth/callback`,
+        queryParams: { prompt: "select_account" },
+      },
     });
     setSubmitting(false);
     if (error) showToast(error.message, true);
@@ -303,8 +327,8 @@ export default function BookingPortal() {
     if (result.ok) {
       setStep(0);
       setSelectedSlot(null);
-      document.getElementById("my-bookings")?.scrollIntoView({ block: "start" });
-      await loadBookings();
+      scrollToBooking.current = true;
+      if (!await loadBookings()) scrollToBooking.current = false;
     }
   }
 
@@ -327,18 +351,6 @@ export default function BookingPortal() {
     if (result.ok) await loadBookings();
   }
 
-  const customerNavigation = (
-    <nav aria-label={language === "sl" ? "Navigacija stranke" : "Customer navigation"} className="fixed inset-x-0 bottom-0 z-30 flex gap-1 border-t border-[#e5e5d9] bg-white px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:hidden">
-      {([
-        { target: "#book", label: t.navBook, icon: "calendar" as const },
-        { target: "#my-bookings", label: t.navAccount, icon: "bookings" as const },
-      ]).filter((item) => item.target !== "#my-bookings" || showBookingSection).map((item) => (
-        <a key={item.target} href={item.target} className="flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium text-[#5c6e65] hover:bg-[#e5f0e8]">
-          <NavIcon icon={item.icon} /><span>{item.label}</span>
-        </a>
-      ))}
-    </nav>
-  );
   const review = (
     <>
       <div className="space-y-0 text-[13px]">
@@ -352,7 +364,7 @@ export default function BookingPortal() {
   );
 
   return (
-    <main className="min-h-screen pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-0" lang={language}>
+    <main className="min-h-screen pb-[env(safe-area-inset-bottom)]" lang={language}>
       <Toast notice={notice} />
       <AppHeader>
         {user?.id === adminUserId && <Link className={secondaryButton} href="/admin">{t.adminHint}</Link>}
@@ -365,7 +377,7 @@ export default function BookingPortal() {
       </AppHeader>
 
       <div className={`${pageWidth} my-6 sm:my-8`}>
-          <div className={`grid items-start gap-5 ${showBookingSection ? "lg:grid-cols-[minmax(0,1.35fr)_minmax(240px,0.65fr)]" : ""}`}>
+          <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(240px,0.65fr)]">
             <section id="book" className={`${panelClass} scroll-mt-4`} aria-labelledby="booking-heading">
               <p className="flex items-center gap-2 text-[11px] font-bold tracking-[0.14em] text-[#96563f] uppercase"><span aria-hidden="true" className="h-px w-6 bg-[#c97e61]" />{t.navBook}</p>
               <ol className="my-4 flex flex-wrap items-center gap-2 text-[11px] text-[#5c6e65]" aria-label={`${t.step} ${step + 1} / 3`}>
@@ -379,14 +391,11 @@ export default function BookingPortal() {
               </ol>
               <h1 id="booking-heading" className="mb-6 font-['Georgia',serif] text-[29px] font-normal tracking-[-0.04em] text-[#25332e] sm:text-[34px]" aria-live="polite">{step === 0 ? t.serviceLabel : step === 1 ? t.timeLabel : t.review}</h1>
 
-              {user && (pendingBooking || confirmedBooking) && (
-                <p id="booking-form-restriction" className="mb-4 text-[13px] text-[#80510f]" role="status">{pendingBooking ? t.pendingLimit : t.confirmedLimit}</p>
-              )}
               <fieldset disabled={bookingFormDisabled} aria-describedby={user && (pendingBooking || confirmedBooking) ? "booking-form-restriction" : undefined} className="min-w-0">
                 {step === 0 && (
-                  <div className={`grid gap-2 ${showBookingSection ? "" : "sm:grid-cols-3"}`}>
+                  <div className="flex flex-col gap-2">
                     {services.map((service, index) => (
-                      <button type="button" className={`flex min-h-[78px] items-center justify-between gap-3 border border-[#e5e5d9] bg-[#fbfaf6] p-4 text-left transition-colors hover:not-disabled:border-[#9aafa0] aria-pressed:border-[#84a18e] aria-pressed:bg-[#edf4e9] ${showBookingSection ? "" : "sm:min-h-36 sm:flex-col sm:items-start"}`} key={service.id} aria-pressed={selectedServiceId === service.id} onClick={() => {
+                      <button type="button" className="flex min-h-[78px] items-center justify-between gap-3 border border-[#e5e5d9] bg-[#fbfaf6] p-4 text-left transition-colors hover:not-disabled:border-[#9aafa0] aria-pressed:border-[#84a18e] aria-pressed:bg-[#edf4e9]" key={service.id} aria-pressed={selectedServiceId === service.id} onClick={() => {
                         if (selectedServiceId === service.id) return;
                         setSelectedServiceId(service.id);
                         setSelectedSlot(null);
@@ -414,21 +423,39 @@ export default function BookingPortal() {
                   )}
                 </div>
               </fieldset>
+              {user && (pendingBooking || confirmedBooking) && (
+                <p id="booking-form-restriction" className="mt-4 text-[13px] text-[#80510f]" role="status">{pendingBooking ? t.pendingLimit : t.confirmedLimit}</p>
+              )}
             </section>
-            {showBookingSection && <section id="my-bookings" className={`${panelClass} min-w-0 scroll-mt-4`} aria-labelledby="account-heading">
-                <h2 id="account-heading" className="mb-4 font-['Georgia',serif] text-[22px] tracking-[-0.03em] text-[#25332e]">{t.summary}</h2>
-                {!user ? (
-                  <>
-                    <p className={mutedText}>{t.accountSignIn}</p>
-                    <button type="button" className={`${secondaryButton} mt-4`} onClick={signIn} disabled={submitting}>{t.signIn}</button>
-                  </>
-                ) : loadingBookings ? <p className={mutedText} role="status">{t.loadingBookings}</p> : bookings.length ? (
-                  <CustomerBookingRow key={bookings[0].booking_id} booking={bookings[0]} language={language} onReschedule={submitReschedule} onCancel={submitCancellation} busy={submitting} />
-                ) : <p className={mutedText}>{t.accountEmpty}</p>}
-              </section>}
+            <div className={showBookingSection ? "grid min-w-0 gap-5" : "hidden min-w-0 lg:block"}>
+              {showBookingSection && <section id="my-bookings" className={`${panelClass} min-w-0 scroll-mt-4`} aria-labelledby="account-heading">
+                  <h2 id="account-heading" className="mb-4 font-['Georgia',serif] text-[22px] tracking-[-0.03em] text-[#25332e]">{t.summary}</h2>
+                  {loadingBookings ? <p className={mutedText} role="status">{t.loadingBookings}</p> : activeBooking ? (
+                    <CustomerBookingRow key={activeBooking.booking_id} booking={activeBooking} language={language} onReschedule={submitReschedule} onCancel={submitCancellation} busy={submitting} />
+                  ) : null}
+                </section>}
+              <section className="hidden border border-[#e6e3d8] bg-[#f7f4eb] p-6 lg:block" aria-labelledby="booking-guide-heading">
+                <p className="mb-3 h-1 w-8 bg-[#c97e61]" aria-hidden="true" />
+                <h2 id="booking-guide-heading" className="font-['Georgia',serif] text-[22px] tracking-[-0.03em] text-[#25332e]">{t.guideTitle}</h2>
+                <ol className="mt-5 grid gap-4">
+                  {[
+                    { title: t.guideChoose, details: t.guideChooseDetails },
+                    { title: t.guideApproval, details: t.guideApprovalDetails },
+                    { title: t.guideChanges, details: t.guideChangesDetails },
+                  ].map((item, index) => (
+                    <li key={item.title} className="flex gap-3 border-t border-[#e1ded1] pt-4">
+                      <span className="font-['Georgia',serif] text-[13px] text-[#a66a50]" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+                      <div>
+                        <h3 className="text-[13px] font-semibold text-[#25332e]">{item.title}</h3>
+                        <p className="mt-1 text-[13px] leading-relaxed text-[#5c6e65]">{item.details}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            </div>
           </div>
       </div>
-      {customerNavigation}
     </main>
   );
 }

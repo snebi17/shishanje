@@ -21,7 +21,7 @@ import { formatSalonDateTime, localDateTimeInSalon, SALON_TIME_ZONE } from "@/li
 import AdminWeekCalendar from "@/components/admin-week-calendar";
 import Pagination from "@/components/pagination";
 import { Toast, useToast } from "@/components/toast";
-import { AppHeader, confirmedBadgeColors, dangerButton, formClass, LanguageSwitch, mutedText, NavIcon, noticeClass, pageWidth, panelClass, primaryButton, secondaryButton, type Language } from "@/components/ui";
+import { AppHeader, confirmedBadgeColors, dangerButton, formClass, LanguageSwitch, mutedText, noticeClass, pageWidth, panelClass, primaryButton, secondaryButton, type Language } from "@/components/ui";
 
 const words = {
   sl: {
@@ -292,7 +292,7 @@ export default function AdminDashboard() {
   }
 
   return (
-    <main className="min-h-screen pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-8" lang={language}>
+    <main className="min-h-screen pb-[max(2rem,env(safe-area-inset-bottom))]" lang={language}>
       {!creatingBooking && !selectedBooking && <Toast notice={notice} />}
       <AppHeader>
         <Link className={secondaryButton} href="/">{t.customerView}</Link>
@@ -362,10 +362,6 @@ export default function AdminDashboard() {
                 </div>
               </div>
               {selectedBooking && <BookingDialog title={t.appointment} closeLabel={t.close} onClose={() => setSelectedBookingId(null)}><Toast notice={notice} />{bookingCard(selectedBooking, true)}</BookingDialog>}
-              <nav aria-label={t.title} className="fixed inset-x-0 bottom-0 z-30 flex gap-1 border-t border-[#e5e5d9] bg-white px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:hidden">
-                <a className="flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium text-[#5c6e65] hover:bg-[#e5f0e8]" href="#admin-calendar"><NavIcon icon="calendar" /><span>{t.calendar}</span></a>
-                <a className="flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium text-[#5c6e65] hover:bg-[#e5f0e8]" href="#admin-requests"><NavIcon icon="requests" /><span>{t.requests}{pendingCount > 0 && <span className="ml-1 rounded-full bg-[#285c4b] px-2 py-0.5 text-[10px] text-white">{pendingCount}</span>}</span></a>
-              </nav>
             </>
           )}
       </div>

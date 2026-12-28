@@ -2,7 +2,6 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 export type Language = "sl" | "en";
-export type NavigationIcon = "calendar" | "requests" | "bookings";
 
 export const pageWidth = "mx-auto w-[min(1280px,calc(100%_-_32px))]";
 export const primaryButton = "inline-flex min-h-11 items-center justify-center gap-2 border border-[#285c4b] bg-[#285c4b] px-5 text-[13px] font-semibold text-white transition-colors hover:not-disabled:border-[#1d4638] hover:not-disabled:bg-[#1d4638]";
@@ -50,12 +49,3 @@ export function LanguageSwitch({ language, onChange }: { language: Language; onC
   );
 }
 
-export function NavIcon({ icon }: { icon: NavigationIcon }) {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="size-5 shrink-0">
-      {icon === "calendar" ? <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M7 3v4M17 3v4M3 10h18" /></> : null}
-      {icon === "requests" ? <><path d="M4 5h16v13H9l-5 3V5z" /><path d="M8 10h8M8 14h5" /></> : null}
-      {icon === "bookings" ? <><path d="M5 4h14v16H5z" /><path d="M8 9h8M8 13h8M8 17h5" /></> : null}
-    </svg>
-  );
-}
