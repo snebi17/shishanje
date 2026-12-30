@@ -1,5 +1,6 @@
 import Link from "next/link";
 import Image from "next/image";
+import { Fragment } from "react";
 import type { ReactNode } from "react";
 
 export type Language = "sl" | "en";
@@ -74,11 +75,14 @@ export function RoleSwitch({ href, label }: { href: string; label: string }) {
 
 export function LanguageSwitch({ language, onChange }: { language: Language; onChange: (language: Language) => void }) {
   return (
-    <div className="inline-flex rounded-control border border-line bg-surface-muted p-0.5" role="group" aria-label={language === "sl" ? "Jezik" : "Language"}>
+    <div className="inline-flex items-center sm:rounded-control sm:border sm:border-line sm:bg-surface-muted sm:p-0.5" role="group" aria-label={language === "sl" ? "Jezik" : "Language"}>
       {(["sl", "en"] as const).map((value) => (
-        <button key={value} type="button" className="min-h-10 min-w-10 rounded-[0.4rem] text-xs font-semibold text-ink-muted uppercase aria-pressed:bg-surface aria-pressed:text-brand-dark" aria-pressed={language === value} onClick={() => onChange(value)}>
-          {value}
-        </button>
+        <Fragment key={value}>
+          <button type="button" className="min-h-11 min-w-11 text-xs font-semibold text-ink-muted uppercase aria-pressed:text-brand-dark aria-pressed:underline aria-pressed:decoration-2 aria-pressed:underline-offset-4 sm:min-h-10 sm:min-w-10 sm:rounded-[0.4rem] sm:aria-pressed:bg-surface sm:aria-pressed:no-underline" aria-label={value === "sl" ? "Slovenščina" : "English"} aria-pressed={language === value} onClick={() => onChange(value)}>
+            {value}
+          </button>
+          {value === "sl" && <span className="text-xs text-ink-muted sm:hidden" aria-hidden="true">/</span>}
+        </Fragment>
       ))}
     </div>
   );
