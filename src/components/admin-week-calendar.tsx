@@ -9,6 +9,7 @@ import {
   weekDays,
 } from "@/lib/admin-calendar";
 import type { AdminBooking } from "@/lib/admin-types";
+import { isCustomerBookingDay } from "@/lib/availability-search";
 import { formatSalonDateTime, SALON_TIME_ZONE } from "@/lib/format";
 import { mutedText, secondaryButton } from "@/components/ui";
 
@@ -25,6 +26,7 @@ const copy = {
     dayAppointments: "Termini izbranega dne",
     empty: "Ni terminov.",
     clockChange: "Ob spremembi ure preverite časovni odmik pri posameznem terminu.",
+    showClosedDays: "Prikaži ponedeljek in nedeljo",
   },
   en: {
     week: "Week",
@@ -36,6 +38,7 @@ const copy = {
     dayAppointments: "Appointments on the selected day",
     empty: "No appointments.",
     clockChange: "On clock-change days, check the time offset shown for each appointment.",
+    showClosedDays: "Show Monday and Sunday",
   },
 } as const;
 
@@ -62,22 +65,26 @@ export default function AdminWeekCalendar({
   week,
   selectedDay,
   selectedBookingId,
+  showClosedDays,
   language,
   onWeekChange,
   onDayChange,
   onBookingSelect,
+  onShowClosedDaysChange,
 }: {
   bookings: AdminBooking[];
   week: string;
   selectedDay: string;
   selectedBookingId: string | null;
+  showClosedDays: boolean;
   language: Language;
   onWeekChange: (offset: number) => void;
   onDayChange: (date: string) => void;
   onBookingSelect: (id: string) => void;
+  onShowClosedDaysChange: (show: boolean) => void;
 }) {
   const t = copy[language];
-  const days = useMemo(() => weekDays(week), [week]);
+  const days = useMemo(() => weekDays(week).filter((date) => showClosedDays || isCustomerBookingDay(date)), [week, showClosedDays]);
   const events = useMemo(() => calendarEvents(bookings), [bookings]);
   const daySegments = useMemo(
     () => days.map((date) => segmentsForDay(events, date)),
@@ -86,6 +93,7 @@ export default function AdminWeekCalendar({
   const hours = calendarHours(daySegments.flat());
   const totalHeight = (hours.end - hours.start) * pixelsPerHour;
   const selectedIndex = Math.max(0, days.indexOf(selectedDay));
+  const displayedDay = days[selectedIndex];
   const selectedSegments = daySegments[selectedIndex];
   const agenda = selectedSegments.filter(
     (segment, index) => selectedSegments.findIndex((other) => other.key === segment.key) === index,
@@ -97,9 +105,9 @@ export default function AdminWeekCalendar({
   }
 
   const daySelector = (
-    <div className="grid grid-cols-7 gap-1" aria-label={t.dayAppointments}>
+    <div className={`grid ${showClosedDays ? "grid-cols-7" : "grid-cols-5"} gap-1`} aria-label={t.dayAppointments}>
       {days.map((date) => (
-        <button type="button" className="grid min-h-16 min-w-0 place-items-center rounded-control border border-transparent bg-surface-muted px-0.5 py-2 text-[10px] text-ink-muted transition-colors hover:bg-brand-soft aria-pressed:border-brand-border aria-pressed:bg-brand-soft aria-pressed:text-brand-dark md:bg-surface" key={date} aria-pressed={date === selectedDay} onClick={() => onDayChange(date)}>
+        <button type="button" className="grid min-h-16 min-w-0 place-items-center rounded-control border border-transparent bg-surface-muted px-0.5 py-2 text-[10px] text-ink-muted transition-colors hover:bg-brand-soft aria-pressed:border-brand-border aria-pressed:bg-brand-soft aria-pressed:text-brand-dark md:bg-surface" key={date} aria-pressed={date === displayedDay} onClick={() => onDayChange(date)}>
           <span>{dayLabel(date, language, { weekday: "short" })}</span>
           <strong className="text-base font-semibold">{dayLabel(date, language, { day: "numeric" })}</strong>
         </button>
@@ -117,13 +125,14 @@ export default function AdminWeekCalendar({
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-xs text-ink-muted">{t.week}</p>
-          <strong className="mt-1 block text-sm font-semibold text-ink">{dayLabel(days[0], language, { day: "numeric", month: "short" })} – {dayLabel(days[6], language, { day: "numeric", month: "short", year: "numeric" })}</strong>
+          <strong className="mt-1 block text-sm font-semibold text-ink">{dayLabel(days[0], language, { day: "numeric", month: "short" })} – {dayLabel(days[days.length - 1], language, { day: "numeric", month: "short", year: "numeric" })}</strong>
         </div>
         <div className="flex gap-2">
           <button type="button" className={`${secondaryButton} !w-11 !px-0 !text-[22px]`} aria-label={t.previousWeek} onClick={() => onWeekChange(-1)}>‹</button>
           <button type="button" className={`${secondaryButton} !w-11 !px-0 !text-[22px]`} aria-label={t.nextWeek} onClick={() => onWeekChange(1)}>›</button>
         </div>
       </div>
+      <button type="button" className={`${secondaryButton} mb-4 !text-xs aria-pressed:border-brand-border aria-pressed:bg-brand-soft`} aria-pressed={showClosedDays} onClick={() => onShowClosedDaysChange(!showClosedDays)}>{t.showClosedDays}</button>
       <div className="md:hidden">{daySelector}</div>
       <div className="hidden overflow-x-auto rounded-card border border-line md:block">
         <div className="min-w-[660px]">
@@ -132,14 +141,14 @@ export default function AdminWeekCalendar({
             {daySelector}
           </div>
           <div>
-            <div className="grid grid-cols-[48px_repeat(7,minmax(0,1fr))] py-2" style={{ height: totalHeight + 16 }}>
+            <div className={`grid ${showClosedDays ? "grid-cols-[48px_repeat(7,minmax(0,1fr))]" : "grid-cols-[48px_repeat(5,minmax(0,1fr))]"} py-2`} style={{ height: totalHeight + 16 }}>
               <div className="relative h-full min-w-0" aria-hidden="true">
                 {Array.from({ length: hours.end - hours.start + 1 }, (_, index) => (
                   <span className="absolute right-2 -translate-y-1/2 text-[10px] text-ink-muted" key={index} style={{ top: index * pixelsPerHour }}>{String(hours.start + index).padStart(2, "0")}:00</span>
                 ))}
               </div>
               {days.map((date, index) => (
-                <div className={`relative h-full min-w-0 border-l border-line bg-[repeating-linear-gradient(to_bottom,transparent_0_9px,#eff2ee_9px_10px,transparent_10px_19px,#eff2ee_19px_20px,transparent_20px_29px,#eff2ee_29px_30px,transparent_30px_39px,#e1e7df_39px_40px)] ${date === selectedDay ? "bg-brand-soft" : index === 0 || index === 6 ? "bg-surface-muted" : "bg-surface"}`} key={date}>
+                <div className={`relative h-full min-w-0 border-l border-line bg-[repeating-linear-gradient(to_bottom,transparent_0_9px,#eff2ee_9px_10px,transparent_10px_19px,#eff2ee_19px_20px,transparent_20px_29px,#eff2ee_29px_30px,transparent_30px_39px,#e1e7df_39px_40px)] ${date === displayedDay ? "bg-brand-soft" : !isCustomerBookingDay(date) ? "bg-surface-muted" : "bg-surface"}`} key={date}>
                   {daySegments[index].map((segment) => (
                     <button type="button" className={`absolute z-[1] min-h-0 overflow-hidden rounded-sm border border-l-[3px] px-1 py-px text-left text-[10px] leading-3 aria-pressed:z-[2] aria-pressed:outline-2 aria-pressed:outline-solid aria-pressed:outline-[#285c4b] aria-pressed:outline-offset-[-2px] ${kindStyle[segment.kind]}`} key={segment.segmentKey} aria-label={eventLabel(segment)} aria-pressed={selectedBookingId === segment.bookingId} title={eventLabel(segment)} onClick={() => onBookingSelect(segment.bookingId)} style={{
                       top: (segment.topMinutes / 60 - hours.start) * pixelsPerHour,

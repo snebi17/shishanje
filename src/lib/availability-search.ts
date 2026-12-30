@@ -37,6 +37,25 @@ export function calendarMonthDays(month: string) {
   return { leadingDays, days };
 }
 
+export function isCustomerBookingDay(date: string) {
+  const day = new Date(`${date}T12:00:00Z`).getUTCDay();
+  return day >= 2 && day <= 6;
+}
+
+export function customerBookingMonthDays(month: string) {
+  const days = calendarMonthDays(month).days.filter(isCustomerBookingDay);
+  const firstDay = new Date(`${days[0]}T12:00:00Z`).getUTCDay();
+  return { leadingDays: firstDay - 2, days };
+}
+
+export function customerBookingDays(start: string, count: number) {
+  const days: string[] = [];
+  for (let date = start; days.length < count; date = addCalendarDays(date, 1)) {
+    if (isCustomerBookingDay(date)) days.push(date);
+  }
+  return days;
+}
+
 export async function findFirstAvailableDay<T>(
   firstDate: string,
   getAvailableDay: (date: string, days: number) => Promise<{ date: string; slots: T[] } | null>,

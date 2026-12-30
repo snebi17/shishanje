@@ -20,9 +20,9 @@ export function noticeClass(error: boolean) {
 
 export function Brand() {
   return (
-    <Link href="/" className="inline-flex items-center gap-2.5 text-ink" aria-label="Kod Klemze">
-      <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-[12px] bg-brand font-['Georgia',serif] text-[21px] leading-none font-semibold text-white">K</span>
-      <span className="font-['Georgia',serif] text-[21px] leading-none font-normal tracking-[-0.035em] text-brand-dark italic sm:text-[22px]">Kod Klemze</span>
+    <Link href="/" className="inline-flex min-w-0 items-center gap-2.5 text-ink" aria-label="Kod Klemze">
+      <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-[12px] bg-brand font-['Palatino_Linotype',Palatino,Georgia,serif] text-[21px] leading-none font-bold text-white">K</span>
+      <span className="font-['Palatino_Linotype',Palatino,Georgia,serif] text-[21px] leading-none font-bold tracking-[-0.025em] text-brand-dark italic sm:text-[22px]">Kod Klemze</span>
     </Link>
   );
 }
@@ -30,11 +30,28 @@ export function Brand() {
 export function AppHeader({ children }: { children?: ReactNode }) {
   return (
     <header className="border-b border-line bg-surface">
-      <div className={`${pageWidth} flex min-h-16 flex-wrap items-center justify-between gap-3 py-3`}>
+      <div className={`${pageWidth} flex min-h-16 items-center justify-between gap-3 py-3`}>
         <Brand />
-        <div className="flex flex-wrap items-center justify-end gap-2">{children}</div>
+        <div className="flex shrink-0 items-center justify-end gap-2">{children}</div>
       </div>
     </header>
+  );
+}
+
+export function HeaderAuthButton({ label, accessibleLabel, action, onClick, disabled }: {
+  label: string;
+  accessibleLabel?: string;
+  action: "signIn" | "signOut";
+  onClick: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button type="button" aria-label={accessibleLabel} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-control bg-brand-soft px-3 text-sm font-semibold text-brand-dark transition-colors hover:not-disabled:bg-brand-border/30" onClick={onClick} disabled={disabled}>
+      <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+        {action === "signIn" ? <><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" /><path d="m10 17 5-5-5-5M15 12H3" /></> : <><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="m16 17 5-5-5-5M21 12H9" /></>}
+      </svg>
+      {label}
+    </button>
   );
 }
 

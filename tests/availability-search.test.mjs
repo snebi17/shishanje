@@ -5,7 +5,10 @@ import {
   addCalendarDays,
   calendarDateInTimeZone,
   calendarMonthDays,
+  customerBookingDays,
+  customerBookingMonthDays,
   findFirstAvailableDay,
+  isCustomerBookingDay,
   shiftCalendarMonth,
 } from "../src/lib/availability-search.ts";
 
@@ -23,6 +26,21 @@ test("builds Monday-first months across leap years and year boundaries", () => {
   assert.equal(calendarMonthDays("2026-03").leadingDays, 6);
   assert.equal(shiftCalendarMonth("2026-12", 1), "2027-01");
   assert.equal(shiftCalendarMonth("2027-01", -1), "2026-12");
+});
+
+test("customer month calendars omit closed days and align Tuesday through Saturday", () => {
+  const january = customerBookingMonthDays("2027-01");
+  assert.equal(january.leadingDays, 3);
+  assert.deepEqual(january.days.slice(0, 4), ["2027-01-01", "2027-01-02", "2027-01-05", "2027-01-06"]);
+  assert.equal(january.days.at(-1), "2027-01-30");
+  assert.ok(january.days.every(isCustomerBookingDay));
+  assert.equal(customerBookingMonthDays("2026-03").leadingDays, 0);
+});
+
+test("customer date strips skip Sunday and Monday across year boundaries", () => {
+  assert.deepEqual(customerBookingDays("2027-01-02", 4), ["2027-01-02", "2027-01-05", "2027-01-06", "2027-01-07"]);
+  assert.deepEqual(customerBookingDays("2026-12-27", 3), ["2026-12-29", "2026-12-30", "2026-12-31"]);
+  assert.deepEqual(customerBookingDays("2026-12-31", 3), ["2026-12-31", "2027-01-01", "2027-01-02"]);
 });
 
 test("chooses the first available day returned by one batch", async () => {

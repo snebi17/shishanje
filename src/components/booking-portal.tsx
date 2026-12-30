@@ -19,7 +19,7 @@ import { isSupabaseConfigured } from "@/lib/supabase/config";
 import AvailabilityPicker, { type Slot } from "@/components/availability-picker";
 import BookingSelectionDetails from "@/components/booking-selection-details";
 import { Toast, useToast } from "@/components/toast";
-import { AppFooter, AppHeader, confirmedBadgeColors, dangerButton, GoogleSignInButton, mutedText, pageWidth, panelClass, primaryButton, quietButton, RoleSwitch, secondaryButton, type Language } from "@/components/ui";
+import { AppFooter, AppHeader, confirmedBadgeColors, dangerButton, GoogleSignInButton, HeaderAuthButton, mutedText, pageWidth, panelClass, primaryButton, RoleSwitch, secondaryButton, type Language } from "@/components/ui";
 
 type Service = { id: string; name: string; duration_minutes: number };
 
@@ -39,6 +39,7 @@ const copy = {
   sl: {
     navBook: "Rezerviraj",
     signIn: "Prijava z Googlom",
+    signInShort: "Prijava",
     signOut: "Odjava",
     serviceLabel: "Izberite storitev",
     timeLabel: "Prosti termini",
@@ -103,6 +104,7 @@ const copy = {
   en: {
     navBook: "Book a visit",
     signIn: "Sign in with Google",
+    signInShort: "Sign in",
     signOut: "Sign out",
     serviceLabel: "Choose a service",
     timeLabel: "Available times",
@@ -539,13 +541,13 @@ export default function BookingPortal() {
       <Toast notice={notice} />
       <AppHeader>
         {user ? (
-          <button type="button" className={quietButton} onClick={signOut}>{t.signOut}</button>
+          <HeaderAuthButton label={t.signOut} action="signOut" onClick={signOut} />
         ) : (
-          <GoogleSignInButton label={t.signIn} onClick={() => void signIn()} disabled={submitting} />
+          <HeaderAuthButton label={t.signInShort} accessibleLabel={t.signIn} action="signIn" onClick={() => void signIn()} disabled={submitting} />
         )}
       </AppHeader>
 
-      <div className={`${pageWidth} my-6 max-w-6xl sm:my-9`}>
+      <div className={`${pageWidth} my-6 sm:my-9`}>
           <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)] lg:gap-10">
             <section id="book" className="min-w-0 scroll-mt-4" aria-labelledby="booking-heading">
               <ol className="mb-8 flex flex-wrap items-center gap-1 text-xs text-ink-muted sm:mb-10 sm:gap-2 sm:text-sm" aria-label={`${t.step} ${displayStep + 1} / 3`}>

@@ -28,6 +28,7 @@ The workspace began empty and is now the app root. It has no Git metadata; do no
 - Keep the customer service choices in a vertical column. On desktop, show the current booking selection and its continue action during booking, or the current booking status beside an active booking; do not show a generic booking information card.
 - Use a consistent light design across customer and admin views with a solid warm-ivory background, softly rounded cards, panels and buttons, forest-green and terracotta accents, a desktop weekly calendar, and a mobile agenda. Do not show customer navigation tabs in the top header or mobile bottom navigation in either view.
 - Keep language selection in the footer and offer admins a distinct floating control for switching between barber and customer views, outside the header.
+- Keep the header brand and compact sign-in or sign-out button on one row, using matching button styles with distinct login and logout icons in both views. Align the main content width with the header.
 - Show pending booking and reschedule requests as a first-in, first-out stack on the admin dashboard; animate successful acceptance with a reduced-motion alternative. Clearly label each request type and show both the current and proposed times for reschedules.
 - The barber's admin role is granted through a server-side allowlist of Google accounts.
 - After Google sign-in, allowlisted admins go directly to the admin view and can switch between admin and customer views.
@@ -37,7 +38,7 @@ The workspace began empty and is now the app root. It has no Git metadata; do no
 - Customer booking requests require a phone number on the review step, with an international calling-code selector defaulting to Slovenia. Store the number on the appointment for the barber; ask again for a new booking rather than saving it to the customer profile. Google remains the only sign-in method; do not imply SMS sign-in or reminders.
 - Apply `202612300001_require_booking_phone.sql` before deploying the matching booking interface, after testing on an approved non-production project. The migration disables older phone-free booking clients, so coordinate the deployment.
 - Customer booking starts are offered in 15-minute increments.
-- Booking and rescheduling pickers initially find the earliest available day for the chosen service, provide a month calendar for manual date selection (in a date sheet on mobile), and offer a first-available action that selects both the earliest day and time. Show up to 30 times per page on desktop and six per page on mobile, using up to six columns where space permits; do not display the timezone label above the times.
+- Booking and rescheduling pickers initially find the earliest available day for the chosen service, provide a Tuesday–Saturday month calendar for manual date selection (in a date sheet on mobile), and offer a first-available action that selects both the earliest day and time. Hide Sunday and Monday in both the calendar and mobile date strip. Show up to 30 times per page on desktop and six per page on mobile, using up to six columns where space permits; do not display the timezone label above the times.
 - Customer reschedule requests require admin approval.
 - One-off customer availability is no longer offered; previously saved availability exceptions remain stored but do not open customer booking times after the corresponding migration.
 - Apply `202612280002_regular_customer_hours_only.sql` before deploying the matching admin interface.
@@ -50,7 +51,7 @@ The workspace began empty and is now the app root. It has no Git metadata; do no
 - Permanently delete appointments of any status after their end time, with an approximately minute-based cleanup. Preserve a past appointment while a pending reschedule's proposed time has not ended; keep future appointments in all months.
 - Show an in-app admin badge for pending bookings and reschedule requests while the admin panel is open; browser push remains out of scope.
 - Send bilingual email notifications through Gmail or the existing Resend integration: customer booking/reschedule requests and cancellations to all allowlisted admins, and admin acceptance, cancellation, edits, and reschedule decisions to the customer. Cancelling a pending booking acts as rejection. Queue delivery and discard unsent notifications when the associated booking is deleted.
-- The admin calendar shows pending and confirmed bookings in a compact weekly 15-minute grid without an inner vertical scrollbar, with a day view on mobile. Proposed reschedules are shown separately until resolved. When the dashboard is stacked, show the calendar before requests.
+- The admin calendar shows pending and confirmed bookings in a compact weekly 15-minute grid without an inner vertical scrollbar, with a day view on mobile. Hide Monday and Sunday by default, with a toggle to show them for appointments by arrangement. Proposed reschedules are shown separately until resolved. When the dashboard is stacked, show the calendar before requests.
 
 ## Planning status
 

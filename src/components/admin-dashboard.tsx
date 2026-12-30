@@ -16,13 +16,13 @@ import {
 import type { ActionResult } from "@/app/actions/booking";
 import { weekStart } from "@/lib/admin-calendar";
 import type { AdminBooking, AdminCustomer, AdminOverview, AdminService } from "@/lib/admin-types";
-import { addCalendarDays, calendarDateInTimeZone } from "@/lib/availability-search";
+import { addCalendarDays, calendarDateInTimeZone, isCustomerBookingDay } from "@/lib/availability-search";
 import { formatSalonDateTime, localDateTimeInSalon, SALON_TIME_ZONE } from "@/lib/format";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import AdminWeekCalendar from "@/components/admin-week-calendar";
 import Pagination from "@/components/pagination";
 import { Toast, useToast } from "@/components/toast";
-import { AppFooter, AppHeader, confirmedBadgeColors, dangerButton, formClass, mutedText, noticeClass, pageWidth, panelClass, primaryButton, quietButton, RoleSwitch, secondaryButton, type Language } from "@/components/ui";
+import { AppFooter, AppHeader, confirmedBadgeColors, dangerButton, formClass, HeaderAuthButton, mutedText, noticeClass, pageWidth, panelClass, primaryButton, quietButton, RoleSwitch, secondaryButton, type Language } from "@/components/ui";
 
 const words = {
   sl: {
@@ -147,6 +147,7 @@ export default function AdminDashboard() {
   const [week, setWeek] = useState("");
   const [loadedWeek, setLoadedWeek] = useState("");
   const [selectedDay, setSelectedDay] = useState("");
+  const [showClosedDays, setShowClosedDays] = useState(false);
   const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
   const [creatingBooking, setCreatingBooking] = useState(false);
   const [flyingRequestId, setFlyingRequestId] = useState<string | null>(null);
@@ -174,7 +175,7 @@ export default function AdminDashboard() {
     const today = calendarDateInTimeZone(new Date(), SALON_TIME_ZONE);
     startTransition(() => {
       setWeek(weekStart(today));
-      setSelectedDay(today);
+      setSelectedDay(isCustomerBookingDay(today) ? today : addCalendarDays(weekStart(today), 1));
     });
   }, []);
 
@@ -270,13 +271,16 @@ export default function AdminDashboard() {
   ): Promise<boolean> {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    return mutate(
+    const startsAt = String(form.get("startsAt") ?? "");
+    const saved = await mutate(
       editBooking({
         bookingId: booking.id,
         serviceId: String(form.get("serviceId") ?? ""),
-        startsAt: String(form.get("startsAt") ?? ""),
+        startsAt,
       }),
     );
+    if (saved && !isCustomerBookingDay(startsAt.slice(0, 10))) setShowClosedDays(true);
+    return saved;
   }
 
   const pendingBookings = overview?.bookings.filter((booking) => booking.status === "pending" || booking.pending_reschedule) ?? [];
@@ -323,7 +327,7 @@ export default function AdminDashboard() {
     <main className="min-h-screen pb-[max(5rem,env(safe-area-inset-bottom))]" lang={language}>
       {!creatingBooking && !selectedBooking && <Toast notice={notice} />}
       <AppHeader>
-        <button type="button" className={quietButton} onClick={() => void signOut()} disabled={signingOut}>{t.signOut}</button>
+        <HeaderAuthButton label={t.signOut} action="signOut" onClick={() => void signOut()} disabled={signingOut} />
       </AppHeader>
       <div className={`${pageWidth} my-6 sm:my-9`}>
           {error && <div className={noticeClass(true)} role="alert">{error}</div>}
@@ -345,6 +349,7 @@ export default function AdminDashboard() {
                       const date = input.startsAt.slice(0, 10);
                       setWeek(weekStart(date));
                       setSelectedDay(date);
+                      if (!isCustomerBookingDay(date)) setShowClosedDays(true);
                       setCreatingBooking(false);
                     }
                   }} />
@@ -354,7 +359,13 @@ export default function AdminDashboard() {
                 <div className="grid min-w-0 gap-4">
                   <section id="admin-calendar" className={`${panelClass} min-w-0 scroll-mt-4`} aria-labelledby="calendar-heading">
                     {loadedWeek !== week ? <p className={mutedText}>{t.loading}</p> : (
-                      <AdminWeekCalendar bookings={overview.bookings} week={week} selectedDay={selectedDay} selectedBookingId={selectedBookingId} language={language} onWeekChange={(offset) => {
+                      <AdminWeekCalendar bookings={overview.bookings} week={week} selectedDay={selectedDay} selectedBookingId={selectedBookingId} showClosedDays={showClosedDays} language={language} onShowClosedDaysChange={(show) => {
+                        setShowClosedDays(show);
+                        if (!show && !isCustomerBookingDay(selectedDay)) {
+                          setSelectedDay(addCalendarDays(week, 1));
+                          setSelectedBookingId(null);
+                        }
+                      }} onWeekChange={(offset) => {
                         setWeek(addCalendarDays(week, offset * 7));
                         setSelectedDay(addCalendarDays(selectedDay, offset * 7));
                         setSelectedBookingId(null);

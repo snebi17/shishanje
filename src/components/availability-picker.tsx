@@ -4,7 +4,7 @@ import { startTransition, useCallback, useEffect, useMemo, useRef, useState, use
 
 import Pagination from "@/components/pagination";
 import { mutedText, secondaryButton } from "@/components/ui";
-import { addCalendarDays, calendarDateInTimeZone, calendarMonthDays, findFirstAvailableDay, shiftCalendarMonth } from "@/lib/availability-search";
+import { addCalendarDays, calendarDateInTimeZone, customerBookingDays, customerBookingMonthDays, findFirstAvailableDay, shiftCalendarMonth } from "@/lib/availability-search";
 import { SALON_TIME_ZONE } from "@/lib/format";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -43,7 +43,7 @@ const words = {
     morning: "Dopoldne",
     afternoon: "Popoldne",
     evening: "Zvečer",
-    weekdays: ["Pon", "Tor", "Sre", "Čet", "Pet", "Sob", "Ned"],
+    weekdays: ["Tor", "Sre", "Čet", "Pet", "Sob"],
     searching: "Iskanje prvega prostega termina …",
     loading: "Preverjanje prostih terminov …",
     empty: "Za ta dan ni prostih terminov.",
@@ -61,7 +61,7 @@ const words = {
     morning: "Morning",
     afternoon: "Afternoon",
     evening: "Evening",
-    weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+    weekdays: ["Tue", "Wed", "Thu", "Fri", "Sat"],
     searching: "Finding the first available appointment …",
     loading: "Checking available times …",
     empty: "No times are available on this day.",
@@ -108,7 +108,7 @@ export default function AvailabilityPicker({
   const pages = Math.ceil(slots.length / pageSize);
   const page = Math.min(Math.floor(pageAnchor / pageSize), Math.max(0, pages - 1));
   const locale = language === "sl" ? "sl-SI" : "en-GB";
-  const monthDays = visibleMonth ? calendarMonthDays(visibleMonth) : null;
+  const monthDays = visibleMonth ? customerBookingMonthDays(visibleMonth) : null;
   const formatters = useMemo(() => ({
     month: new Intl.DateTimeFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" }),
     fullDate: new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }),
@@ -266,7 +266,7 @@ export default function AvailabilityPicker({
   const stripAnchor = date || today;
   const firstStripDay = stripAnchor ? addCalendarDays(stripAnchor, -2) : "";
   const stripStart = firstStripDay && today ? (firstStripDay < today ? today : firstStripDay) : "";
-  const stripDays = stripStart ? Array.from({ length: 7 }, (_, index) => addCalendarDays(stripStart, index)) : [];
+  const stripDays = stripStart ? customerBookingDays(stripStart, 7) : [];
   const periods = ["morning", "afternoon", "evening"] as const;
   const visibleSlots = slots.slice(page * pageSize, (page + 1) * pageSize).map((slot, index) => {
     const hour = Number(formatters.hour.format(new Date(slot.starts_at)));
@@ -284,10 +284,10 @@ export default function AvailabilityPicker({
             <button type="button" className="grid size-10 place-items-center rounded-control text-xl text-ink-muted hover:not-disabled:bg-surface-muted" aria-label={t.nextMonth} disabled={!visibleMonth || visibleMonth >= "9999-12"} onClick={() => setVisibleMonth(shiftCalendarMonth(visibleMonth, 1))}>›</button>
           </div>
         </div>
-        <div className="grid grid-cols-7 text-center text-xs text-ink-muted" aria-hidden="true">
+        <div className="grid grid-cols-5 text-center text-xs text-ink-muted" aria-hidden="true">
           {t.weekdays.map((day) => <span className="py-2" key={day}>{day}</span>)}
         </div>
-        {monthDays && <div className="grid grid-cols-7">
+        {monthDays && <div className="grid grid-cols-5">
           {Array.from({ length: monthDays.leadingDays }, (_, index) => <span key={`empty-${index}`} />)}
           {monthDays.days.map((day) => (
             <button
