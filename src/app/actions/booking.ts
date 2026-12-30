@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import { normalizeBookingPhoneNumber } from "@/lib/phone";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -13,6 +14,7 @@ export type ActionResult =
 const bookingSchema = z.object({
   serviceId: z.string().min(1),
   startsAt: z.string().min(1),
+  phoneNumber: z.string().min(1),
 });
 
 const bookingIdSchema = z.string().uuid();
@@ -39,15 +41,19 @@ async function getCustomerClient(): Promise<
 export async function requestBooking(input: {
   serviceId: string;
   startsAt: string;
+  phoneNumber: string;
 }): Promise<ActionResult & ({ ok: false } | { ok: true; bookingId: string })> {
   const parsed = bookingSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "Choose a service and available time." };
+  if (!parsed.success) return { ok: false, error: "Choose a service and available time, and enter a phone number." };
+  const phoneNumber = normalizeBookingPhoneNumber(parsed.data.phoneNumber);
+  if (!phoneNumber) return { ok: false, error: "Enter a valid phone number, including the country code." };
   const auth = await getCustomerClient();
   if ("error" in auth) return { ok: false, error: auth.error };
 
   const { data, error } = await auth.client.rpc("request_booking", {
     p_service_id: parsed.data.serviceId,
     p_starts_at: parsed.data.startsAt,
+    p_phone_number: phoneNumber,
   });
   if (error) {
     if (error.code === "P2001") {

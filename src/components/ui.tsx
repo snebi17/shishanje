@@ -1,51 +1,83 @@
 import Link from "next/link";
+import Image from "next/image";
 import type { ReactNode } from "react";
 
 export type Language = "sl" | "en";
 
 export const pageWidth = "mx-auto w-[min(1280px,calc(100%_-_32px))]";
-export const primaryButton = "inline-flex min-h-11 items-center justify-center gap-2 border border-[#285c4b] bg-[#285c4b] px-5 text-[13px] font-semibold text-white transition-colors hover:not-disabled:border-[#1d4638] hover:not-disabled:bg-[#1d4638]";
-export const secondaryButton = "inline-flex min-h-11 items-center justify-center gap-2 border border-[#c7d0c4] bg-white px-4 text-[13px] font-semibold text-[#34453f] transition-colors hover:not-disabled:border-[#9aafa0] hover:not-disabled:bg-[#f4f7f0]";
-export const dangerButton = "inline-flex min-h-11 items-center justify-center gap-2 border border-[#d7a2a2] bg-white px-4 text-[13px] font-semibold text-[#9b3030] transition-colors hover:not-disabled:bg-[#fff4f3]";
+export const primaryButton = "inline-flex min-h-11 items-center justify-center gap-2 rounded-control border border-brand bg-brand px-5 text-sm font-semibold text-white transition-colors hover:not-disabled:border-brand-dark hover:not-disabled:bg-brand-dark";
+export const secondaryButton = "inline-flex min-h-11 items-center justify-center gap-2 rounded-control border border-line-strong bg-surface px-4 text-sm font-semibold text-ink transition-colors hover:not-disabled:border-brand-border hover:not-disabled:bg-surface-muted";
+export const quietButton = "inline-flex min-h-11 items-center justify-center rounded-control px-3 text-sm font-semibold text-ink-muted transition-colors hover:not-disabled:bg-surface-muted hover:not-disabled:text-ink";
+export const dangerButton = "inline-flex min-h-11 items-center justify-center gap-2 rounded-control border border-line bg-surface px-4 text-sm font-semibold text-[#9b3030] transition-colors hover:not-disabled:border-[#d7a2a2] hover:not-disabled:bg-[#fff4f3]";
 export const confirmedBadgeColors = "bg-[#eeeae1] text-[#35423b]";
-export const panelClass = "border border-[#e6e3d8] bg-white p-5 shadow-[0_10px_30px_rgb(62_67_48_/_6%)] sm:p-6";
-export const mutedText = "text-[13px] leading-relaxed text-[#5c6e65]";
-export const formClass = "grid gap-3 [&_label]:grid [&_label]:gap-1.5 [&_label]:text-[13px] [&_label]:text-[#52635b] [&_input]:min-h-11 [&_input]:min-w-0 [&_input]:w-full [&_input]:border [&_input]:border-[#d8ddd2] [&_input]:bg-white [&_input]:px-3 [&_input]:text-[#25332e] [&_select]:min-h-11 [&_select]:min-w-0 [&_select]:w-full [&_select]:border [&_select]:border-[#d8ddd2] [&_select]:bg-white [&_select]:px-3 [&_select]:text-[#25332e]";
+export const panelClass = "rounded-panel border border-line bg-surface p-5 shadow-sm shadow-ink/5 sm:p-6";
+export const mutedText = "text-[13px] leading-relaxed text-ink-muted";
+export const formClass = "grid gap-3 [&_label]:grid [&_label]:gap-1.5 [&_label]:text-[13px] [&_label]:text-ink-muted [&_input]:min-h-11 [&_input]:min-w-0 [&_input]:w-full [&_input]:rounded-control [&_input]:border [&_input]:border-line-strong [&_input]:bg-surface [&_input]:px-3 [&_input]:text-ink [&_select]:min-h-11 [&_select]:min-w-0 [&_select]:w-full [&_select]:rounded-control [&_select]:border [&_select]:border-line-strong [&_select]:bg-surface [&_select]:px-3 [&_select]:text-ink";
 
 export function noticeClass(error: boolean) {
-  return `mb-4 border px-4 py-3 text-[13px] leading-relaxed [overflow-wrap:anywhere] ${error ? "border-[#e8b8b8] bg-[#fff2f1] text-[#8d2929]" : "border-[#bed5c1] bg-[#edf5ed] text-[#245a48]"}`;
+  return `mb-4 rounded-control border px-4 py-3 text-[13px] leading-relaxed [overflow-wrap:anywhere] ${error ? "border-[#e8b8b8] bg-[#fff2f1] text-[#8d2929]" : "border-[#bed5c1] bg-[#edf5ed] text-[#245a48]"}`;
 }
 
 export function Brand() {
   return (
-    <Link href="/" className="inline-flex items-center gap-3 text-[#25332e]" aria-label="Kod Klemze">
-      <span className="relative grid size-10 place-items-center overflow-hidden rounded-[12px] bg-[#285c4b] font-['Georgia',serif] text-[21px] text-white">
-        K
-        <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-1 bg-[linear-gradient(90deg,#d5ab74_0_50%,#c97e61_50%_100%)]" />
-      </span>
-      <span className="font-['Georgia',serif] text-[21px] font-bold tracking-[-0.04em]">Kod Klemze</span>
+    <Link href="/" className="inline-flex items-center gap-2.5 text-ink" aria-label="Kod Klemze">
+      <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-[12px] bg-brand font-['Georgia',serif] text-[21px] leading-none font-semibold text-white">K</span>
+      <span className="font-['Georgia',serif] text-[21px] leading-none font-normal tracking-[-0.035em] text-brand-dark italic sm:text-[22px]">Kod Klemze</span>
     </Link>
   );
 }
 
-export function AppHeader({ children }: { children: ReactNode }) {
+export function AppHeader({ children }: { children?: ReactNode }) {
   return (
-    <header className={`${pageWidth} flex min-h-20 flex-wrap items-center justify-between gap-3 border-b border-[#e5e5d9] py-3`}>
-      <Brand />
-      <div className="flex flex-wrap items-center justify-end gap-2">{children}</div>
+    <header className="border-b border-line bg-surface">
+      <div className={`${pageWidth} flex min-h-16 flex-wrap items-center justify-between gap-3 py-3`}>
+        <Brand />
+        <div className="flex flex-wrap items-center justify-end gap-2">{children}</div>
+      </div>
     </header>
+  );
+}
+
+export function AppFooter({ language, onChange }: { language: Language; onChange: (language: Language) => void }) {
+  return (
+    <footer className={`${pageWidth} flex items-center gap-3 border-t border-line py-5`}>
+      <LanguageSwitch language={language} onChange={onChange} />
+    </footer>
+  );
+}
+
+export function RoleSwitch({ href, label }: { href: string; label: string }) {
+  return (
+    <Link href={href} className="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 inline-flex min-h-11 max-w-[calc(100%_-_2rem)] items-center justify-center gap-2.5 rounded-full bg-brand-dark px-4 text-sm leading-none font-semibold text-white shadow-md transition-colors hover:bg-brand">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="size-4 shrink-0"><path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4" /></svg>
+      <span>{label}</span>
+    </Link>
   );
 }
 
 export function LanguageSwitch({ language, onChange }: { language: Language; onChange: (language: Language) => void }) {
   return (
-    <div className="inline-flex border border-[#dddcd0] bg-[#f0eee6] p-0.5" role="group" aria-label={language === "sl" ? "Jezik" : "Language"}>
+    <div className="inline-flex rounded-control border border-line bg-surface-muted p-0.5" role="group" aria-label={language === "sl" ? "Jezik" : "Language"}>
       {(["sl", "en"] as const).map((value) => (
-        <button key={value} type="button" className="min-h-10 min-w-10 text-[11px] font-bold text-[#5c6e65] uppercase aria-pressed:bg-white aria-pressed:text-[#245a48]" aria-pressed={language === value} onClick={() => onChange(value)}>
+        <button key={value} type="button" className="min-h-10 min-w-10 rounded-[0.4rem] text-xs font-semibold text-ink-muted uppercase aria-pressed:bg-surface aria-pressed:text-brand-dark" aria-pressed={language === value} onClick={() => onChange(value)}>
           {value}
         </button>
       ))}
     </div>
+  );
+}
+
+export function GoogleSignInButton({ label, onClick, disabled, className = "" }: {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  className?: string;
+}) {
+  return (
+    <button type="button" className={`inline-flex min-h-11 items-center justify-center gap-2.5 rounded-control border border-[#747775] bg-white px-4 text-sm font-medium text-[#1f1f1f] hover:not-disabled:bg-[#f2f2f2] ${className}`} onClick={onClick} disabled={disabled}>
+      <Image src="/google-g-logo.png" alt="" width={18} height={18} />
+      {label}
+    </button>
   );
 }
 

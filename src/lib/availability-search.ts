@@ -19,6 +19,24 @@ export function addCalendarDays(date: string, days: number) {
   return result;
 }
 
+export function shiftCalendarMonth(month: string, offset: number) {
+  const date = new Date(`${month}-01T12:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + offset);
+  return date.toISOString().slice(0, 7);
+}
+
+export function calendarMonthDays(month: string) {
+  const firstDay = new Date(`${month}-01T12:00:00Z`);
+  const leadingDays = (firstDay.getUTCDay() + 6) % 7;
+  const days: string[] = [];
+  const date = new Date(firstDay);
+  while (date.getUTCMonth() === firstDay.getUTCMonth()) {
+    days.push(date.toISOString().slice(0, 10));
+    date.setUTCDate(date.getUTCDate() + 1);
+  }
+  return { leadingDays, days };
+}
+
 export async function findFirstAvailableDay<T>(
   firstDate: string,
   getAvailableDay: (date: string, days: number) => Promise<{ date: string; slots: T[] } | null>,

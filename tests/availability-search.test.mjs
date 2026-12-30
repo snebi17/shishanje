@@ -4,13 +4,25 @@ import test from "node:test";
 import {
   addCalendarDays,
   calendarDateInTimeZone,
+  calendarMonthDays,
   findFirstAvailableDay,
+  shiftCalendarMonth,
 } from "../src/lib/availability-search.ts";
 
 test("uses the salon date across midnight and daylight saving", () => {
   assert.equal(calendarDateInTimeZone(new Date("2026-03-28T23:30:00Z"), "Europe/Ljubljana"), "2026-03-29");
   assert.equal(addCalendarDays("2026-03-29", 1), "2026-03-30");
   assert.equal(addCalendarDays("2026-12-31", 1), "2027-01-01");
+});
+
+test("builds Monday-first months across leap years and year boundaries", () => {
+  const february = calendarMonthDays("2024-02");
+  assert.equal(february.leadingDays, 3);
+  assert.equal(february.days.length, 29);
+  assert.equal(february.days.at(-1), "2024-02-29");
+  assert.equal(calendarMonthDays("2026-03").leadingDays, 6);
+  assert.equal(shiftCalendarMonth("2026-12", 1), "2027-01");
+  assert.equal(shiftCalendarMonth("2027-01", -1), "2026-12");
 });
 
 test("chooses the first available day returned by one batch", async () => {

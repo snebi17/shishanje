@@ -8,6 +8,29 @@ export function formatSalonDateTime(value: string, language: "sl" | "en") {
   }).format(new Date(value));
 }
 
+export function formatSalonDateTimeRange(start: string, end: string, language: "sl" | "en") {
+  return new Intl.DateTimeFormat(language === "sl" ? "sl-SI" : "en-GB", {
+    timeZone: SALON_TIME_ZONE,
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).formatRange(new Date(start), new Date(end));
+}
+
+export function formatSalonDate(value: string, language: "sl" | "en") {
+  return new Intl.DateTimeFormat(language === "sl" ? "sl-SI" : "en-GB", {
+    timeZone: SALON_TIME_ZONE,
+    dateStyle: "full",
+  }).format(new Date(value));
+}
+
+export function formatSalonTimeRange(start: string, end: string, language: "sl" | "en") {
+  return new Intl.DateTimeFormat(language === "sl" ? "sl-SI" : "en-GB", {
+    timeZone: SALON_TIME_ZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+  }).formatRange(new Date(start), new Date(end));
+}
+
 export function localDateTimeInSalon(isoValue: string) {
   const parts = new Intl.DateTimeFormat("sv-SE", {
     timeZone: SALON_TIME_ZONE,

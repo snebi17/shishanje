@@ -100,7 +100,7 @@ export type Database = {
         Returns: BookingView[];
       };
       request_booking: {
-        Args: { p_service_id: string; p_starts_at: string };
+        Args: { p_service_id: string; p_starts_at: string; p_phone_number: string };
         Returns: string;
       };
       request_reschedule: {

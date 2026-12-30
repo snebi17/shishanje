@@ -10,6 +10,7 @@ The workspace began empty and is now the app root. It has no Git metadata; do no
 
 - Customers and the barber use the system as separate user roles.
 - The salon currently has one barber and does not take online payments; multi-barber scheduling and online payments are not needed for the current MVP.
+- Keep booking and admin features modular so payments and analytics can be added later; do not introduce those features into the current MVP.
 - Users authenticate with Google Single Sign-On (OAuth); ask Google to show the account chooser at each sign-in, including after sign-out.
 - The barber/admin has full control over bookings and can accept, cancel, or edit them at any time.
 - Customer booking requests wait for the barber/admin to accept them.
@@ -24,24 +25,26 @@ The workspace began empty and is now the app root. It has no Git metadata; do no
 - The interface supports Slovenian and English.
 - Use compact mobile booking steps and single-page customer and admin dashboards; customer booking and booking history share the same page. Keep content accessible on smaller or zoomed screens.
 - Use wider customer and admin layouts on desktop while retaining the compact mobile layout.
-- Keep the customer service choices in a vertical column with a stable picker layout whether or not the reservation summary is visible. On desktop, provide a guide explaining booking approval, changes and cancellations.
-- Use a consistent light design across customer and admin views with a solid warm-ivory background, square-cornered cards and panels, minimal flat square buttons, forest-green and terracotta accents, a desktop weekly calendar, and a mobile agenda. Do not show customer navigation tabs in the top header or mobile bottom navigation in either view.
+- Keep the customer service choices in a vertical column. On desktop, show the current booking selection and its continue action during booking, or the current booking status beside an active booking; do not show a generic booking information card.
+- Use a consistent light design across customer and admin views with a solid warm-ivory background, softly rounded cards, panels and buttons, forest-green and terracotta accents, a desktop weekly calendar, and a mobile agenda. Do not show customer navigation tabs in the top header or mobile bottom navigation in either view.
+- Keep language selection in the footer and offer admins a distinct floating control for switching between barber and customer views, outside the header.
 - Show pending booking and reschedule requests as a first-in, first-out stack on the admin dashboard; animate successful acceptance with a reduced-motion alternative. Clearly label each request type and show both the current and proposed times for reschedules.
 - The barber's admin role is granted through a server-side allowlist of Google accounts.
 - After Google sign-in, allowlisted admins go directly to the admin view and can switch between admin and customer views.
 - Admins can create immediately confirmed bookings for registered customers or named walk-ins, including outside availability or in the past. Admin starts use 15-minute increments.
 - Registered customers receive an email confirmation for admin-created bookings when email delivery is configured; walk-ins have no email address.
 - Each service reserves its listed maximum duration.
-- Booking flows do not ask for a phone number; previously stored numbers are retained.
+- Customer booking requests require a phone number on the review step, with an international calling-code selector defaulting to Slovenia. Store the number on the appointment for the barber; ask again for a new booking rather than saving it to the customer profile. Google remains the only sign-in method; do not imply SMS sign-in or reminders.
+- Apply `202612300001_require_booking_phone.sql` before deploying the matching booking interface, after testing on an approved non-production project. The migration disables older phone-free booking clients, so coordinate the deployment.
 - Customer booking starts are offered in 15-minute increments.
-- Booking and rescheduling pickers initially find the earliest available day for the chosen service, while allowing manual date selection. Show up to 30 times per page on desktop and six per page on mobile, using up to six columns where space permits; do not display the timezone label above the times.
+- Booking and rescheduling pickers initially find the earliest available day for the chosen service, provide a month calendar for manual date selection (in a date sheet on mobile), and offer a first-available action that selects both the earliest day and time. Show up to 30 times per page on desktop and six per page on mobile, using up to six columns where space permits; do not display the timezone label above the times.
 - Customer reschedule requests require admin approval.
 - One-off customer availability is no longer offered; previously saved availability exceptions remain stored but do not open customer booking times after the corresponding migration.
 - Apply `202612280002_regular_customer_hours_only.sql` before deploying the matching admin interface.
 - Apply `202612280003_admin_request_queue.sql` before deploying the single-page admin dashboard.
 - A pending booking request reserves the requested time to prevent competing requests.
 - Customers cannot create a new booking request while they have a pending or confirmed booking, including one created by the barber. There is no hourly booking-request limit. Admins can still create appointments manually and existing multiple bookings are retained.
-- The customer appointment summary shows one pending or confirmed booking's service, duration, date and status, prioritizing pending when both exist. Do not show the summary for declined or cancelled bookings or before sign-in. A new successful request hides earlier declined requests without deleting them. Existing cancellations remain cancelled because their cause is unknown.
+- While a customer has a pending or confirmed booking, show step 3 (review) with its service, duration, date, status, and available management actions instead of the booking form. Prioritize pending when both exist; return to booking when no active booking remains. Do not show the summary for declined or cancelled bookings or before sign-in. A new successful request hides earlier declined requests without deleting them. Existing cancellations remain cancelled because their cause is unknown.
 - Apply `202612280005_one_active_booking.sql` before deploying the matching customer summary; test it on an approved non-production project first.
 - The original confirmed booking remains confirmed while a reschedule request awaits approval.
 - Permanently delete appointments of any status after their end time, with an approximately minute-based cleanup. Preserve a past appointment while a pending reschedule's proposed time has not ended; keep future appointments in all months.
@@ -53,7 +56,7 @@ The workspace began empty and is now the app root. It has no Git metadata; do no
 
 Core product requirements and the technical direction below are approved. The initial app implementation is in place; end-to-end testing and deployment setup remain.
 
-Latest setup check: the expected public tables are present, the local OAuth callback URL is allowlisted, and Google sign-in succeeded. On 2026-12-28 the user reported applying all migrations through `202612280005_one_active_booking.sql` to the current project; this has not been independently verified. On 2026-12-24 the user reported all 14 booking-safety and availability-search integration tests passing against a Supabase project, covering database authorization, conflicts, cutoff behavior, selected concurrent admin/customer operations, and batched availability. The admin calendar migration was subsequently applied; its two additional integration tests still need to run. The first-available-slots query also returned availability in a browser check. These tests use synthetic password accounts and do not replace end-to-end Google-authenticated customer and admin flow testing or prove the absence of all concurrency issues. On this Windows setup, Node needed the system certificate store to reach Supabase; see the README. Never include credentials in this document.
+Latest setup check: the expected public tables are present, the local OAuth callback URL is allowlisted, and Google sign-in succeeded. On 2026-12-28 the user reported applying all migrations through `202612280005_one_active_booking.sql` to the current project; this has not been independently verified. On 2026-12-30 the user reported all 27 current booking-safety integration tests passing against the current project, covering authorization, conflicts, cutoffs, calendar and request ordering, availability, and selected concurrent admin/customer operations. These tests use synthetic password accounts and do not replace end-to-end Google-authenticated customer and admin flow testing or prove the absence of all concurrency issues. The first-available-slots query also returned availability in an earlier browser check. On this Windows setup, Node needed the system certificate store to reach Supabase; see the README. Never include credentials in this document.
 
 ## Initial MVP plan
 

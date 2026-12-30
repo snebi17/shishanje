@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isAuthSessionMissingError, type User } from "@supabase/supabase-js";
+import { getCountries, getCountryCallingCode, type CountryCode } from "libphonenumber-js";
 
 import { getAdminNavigationUserId } from "@/app/actions/admin";
 import {
@@ -11,12 +11,15 @@ import {
   requestReschedule,
 } from "@/app/actions/booking";
 import type { BookingView } from "@/lib/database.types";
-import { formatSalonDateTime } from "@/lib/format";
+import { parseBookingDraft } from "@/lib/booking-draft";
+import { formatSalonDate, formatSalonDateTime, formatSalonDateTimeRange, formatSalonTimeRange } from "@/lib/format";
+import { normalizeBookingPhoneNumber } from "@/lib/phone";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import AvailabilityPicker, { type Slot } from "@/components/availability-picker";
+import BookingSelectionDetails from "@/components/booking-selection-details";
 import { Toast, useToast } from "@/components/toast";
-import { AppHeader, confirmedBadgeColors, LanguageSwitch, mutedText, pageWidth, panelClass, primaryButton, secondaryButton, type Language } from "@/components/ui";
+import { AppFooter, AppHeader, confirmedBadgeColors, dangerButton, GoogleSignInButton, mutedText, pageWidth, panelClass, primaryButton, quietButton, RoleSwitch, secondaryButton, type Language } from "@/components/ui";
 
 type Service = { id: string; name: string; duration_minutes: number };
 
@@ -39,11 +42,34 @@ const copy = {
     signOut: "Odjava",
     serviceLabel: "Izberite storitev",
     timeLabel: "Prosti termini",
+    timeStep: "Termin",
+    serviceHelp: "Izberite storitev, nato pa še termin, ki vam ustreza.",
+    timeHelp: "Izberite dan in prosto uro za obisk.",
+    reviewHelp: "Preverite podatke in pošljite zahtevo za rezervacijo.",
+    reviewHeading: "Pregled in potrditev",
+    pendingReviewHelp: "Vaša zahteva čaka na potrditev brivca.",
+    confirmedReviewHelp: "Vaš termin je potrjen.",
+    bookingStatus: "Status rezervacije",
+    pendingStatusDetail: "Zahteva je poslana in čaka na potrditev brivca.",
+    confirmedStatusDetail: "Vaš obisk je potrjen. Se vidimo kmalu!",
+    rescheduleStatusDetail: "Predlagani termin čaka na potrditev. Do odločitve velja trenutni termin.",
     loading: "Preverjanje prostih terminov …",
     setup: "Spletne rezervacije še niso povezane. Za uporabo nastavite Supabase URL in anon ključ.",
     summary: "Vaša rezervacija",
+    selection: "Vaša izbira",
     service: "Storitev",
     date: "Datum in ura",
+    reviewDate: "Datum",
+    reviewTime: "Ura",
+    change: "Spremeni",
+    contactTitle: "Kontaktni podatki",
+    phoneLabel: "Telefonska številka",
+    countryCode: "Država in klicna številka",
+    phoneHelp: "Za stik glede tega termina.",
+    phoneInvalid: "Vnesite veljavno telefonsko številko za izbrano državo.",
+    signInHeading: "Prijavite se za rezervacijo",
+    signInHelp: "Za pošiljanje zahteve se prijavite z Googlom. Telefonsko številko boste vnesli pred potrditvijo.",
+    signInHint: "Za nadaljevanje se prijavite z Googlom.",
     duration: "Trajanje",
     request: "Pošlji zahtevo",
     signInToBook: "Nadaljujte z Googlom",
@@ -64,20 +90,15 @@ const copy = {
     reschedule: "Predlagaj drug termin",
     sendReschedule: "Pošlji predlog",
     cancel: "Odpovej",
-    adminHint: "Admin",
+    adminHint: "Pogled brivca",
     back: "Nazaj",
     next: "Naprej",
+    continue: "Nadaljuj",
+    chooseTimeHint: "Izberite termin za nadaljevanje.",
     step: "Korak",
     review: "Pregled",
     selectTime: "Izberi termin",
     noTime: "Še ni izbran",
-    guideTitle: "Kako poteka rezervacija",
-    guideChoose: "Izberite in pošljite",
-    guideChooseDetails: "Izberite storitev in termin ter pošljite zahtevo.",
-    guideApproval: "Počakajte na potrditev",
-    guideApprovalDetails: "Izbrani čas je rezerviran, dokler brivec ne odloči. Termin je potrjen, ko brivec sprejme zahtevo.",
-    guideChanges: "Sprememba ali odpoved",
-    guideChangesDetails: "Zahtevo ali potrjeni termin lahko odpoveste do 2 uri pred začetkom. Za potrjeni termin lahko do takrat predlagate drugo uro. Spremembo mora potrditi brivec; do takrat velja prvotni termin.",
   },
   en: {
     navBook: "Book a visit",
@@ -85,11 +106,34 @@ const copy = {
     signOut: "Sign out",
     serviceLabel: "Choose a service",
     timeLabel: "Available times",
+    timeStep: "Time",
+    serviceHelp: "Choose a service, then find a time that works for you.",
+    timeHelp: "Choose a day and an available time for your visit.",
+    reviewHelp: "Check the details and send your booking request.",
+    reviewHeading: "Review and confirm",
+    pendingReviewHelp: "Your request is waiting for the barber's approval.",
+    confirmedReviewHelp: "Your appointment is confirmed.",
+    bookingStatus: "Booking status",
+    pendingStatusDetail: "Your request has been sent and is waiting for the barber's approval.",
+    confirmedStatusDetail: "Your visit is confirmed. See you soon!",
+    rescheduleStatusDetail: "Your proposed time is awaiting approval. Your current appointment remains confirmed until then.",
     loading: "Checking available times …",
     setup: "Online booking is not connected yet. Configure the Supabase URL and anon key to enable it.",
     summary: "Your appointment",
+    selection: "Your selection",
     service: "Service",
     date: "Date and time",
+    reviewDate: "Date",
+    reviewTime: "Time",
+    change: "Change",
+    contactTitle: "Contact details",
+    phoneLabel: "Phone number",
+    countryCode: "Country and calling code",
+    phoneHelp: "For contact about this appointment.",
+    phoneInvalid: "Enter a valid phone number for the selected country.",
+    signInHeading: "Sign in to book",
+    signInHelp: "Sign in with Google to request a booking. You will enter your phone number before confirming.",
+    signInHint: "Sign in with Google to continue.",
     duration: "Duration",
     request: "Request booking",
     signInToBook: "Continue with Google",
@@ -110,20 +154,15 @@ const copy = {
     reschedule: "Request a new time",
     sendReschedule: "Send request",
     cancel: "Cancel",
-    adminHint: "Admin",
+    adminHint: "Barber view",
     back: "Back",
     next: "Next",
+    continue: "Continue",
+    chooseTimeHint: "Choose a time to continue.",
     step: "Step",
     review: "Review",
     selectTime: "Choose a time",
     noTime: "Not selected",
-    guideTitle: "How booking works",
-    guideChoose: "Choose and request",
-    guideChooseDetails: "Choose a service and time, then send your request.",
-    guideApproval: "Wait for approval",
-    guideApprovalDetails: "Your chosen time is held while the barber reviews your request. Your appointment is confirmed once it is accepted.",
-    guideChanges: "Changes and cancellations",
-    guideChangesDetails: "You can cancel a request or confirmed appointment up to 2 hours before it starts. You can also request a new time for a confirmed appointment until then. The barber must approve the change; your original appointment stays confirmed in the meantime.",
   },
 } as const;
 
@@ -142,6 +181,16 @@ function durationLabel(minutes: number, language: Language) {
   return `${minutes} min`;
 }
 
+function ReviewIcon({ kind }: { kind: "date" | "time" | "service" }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="mt-0.5 size-5 shrink-0 text-ink-muted">
+      {kind === "date" ? <><rect x="3.5" y="5" width="17" height="15.5" rx="2" /><path d="M7.5 3v4M16.5 3v4M3.5 9.5h17M8 13h.01M12 13h.01M16 13h.01M8 17h.01M12 17h.01" /></> :
+        kind === "time" ? <><circle cx="12" cy="12" r="8.5" /><path d="M12 7v5l3.5 2" /></> :
+          <><circle cx="6" cy="6" r="2.5" /><circle cx="6" cy="18" r="2.5" /><path d="M8 7.5 20 19M8 16.5 20 5" /></>}
+    </svg>
+  );
+}
+
 export default function BookingPortal() {
   const [language, setLanguage] = useState<Language>("sl");
   const [user, setUser] = useState<User | null>(null);
@@ -154,10 +203,12 @@ export default function BookingPortal() {
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const [loadingBookings, setLoadingBookings] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [phoneTouched, setPhoneTouched] = useState(false);
+  const [phoneCountry, setPhoneCountry] = useState<CountryCode>("SI");
   const { notice, showToast, clearToast } = useToast();
   const currentUserId = useRef<string | null>(null);
   const bookingRequest = useRef(0);
-  const scrollToBooking = useRef(false);
 
   const t = copy[language];
   const configured = isSupabaseConfigured();
@@ -166,33 +217,53 @@ export default function BookingPortal() {
     () => services.find((service) => service.id === selectedServiceId) ?? services[0],
     [selectedServiceId, services],
   );
+  const phoneCountries = useMemo(() => {
+    const names = new Intl.DisplayNames([language], { type: "region" });
+    return getCountries()
+      .map((code) => ({ code, name: names.of(code) ?? code, callingCode: getCountryCallingCode(code) }))
+      .sort((a, b) => a.name.localeCompare(b.name, language));
+  }, [language]);
+  const normalizedPhone = normalizeBookingPhoneNumber(phoneNumber, phoneCountry);
   const pendingBooking = bookings.some((booking) => booking.status === "pending");
   const confirmedBooking = bookings.some((booking) => booking.status === "confirmed");
   const activeBooking = bookings.find((booking) => booking.status === "pending")
     ?? bookings.find((booking) => booking.status === "confirmed");
   const bookingFormDisabled = Boolean(user && (loadingBookings || pendingBooking || confirmedBooking));
-  const showBookingSection = Boolean(user && (loadingBookings || activeBooking));
-
-  useEffect(() => {
-    if (scrollToBooking.current && activeBooking && !loadingBookings) {
-      scrollToBooking.current = false;
-      document.getElementById("my-bookings")?.scrollIntoView({ block: "start" });
-    }
-  }, [activeBooking, loadingBookings]);
+  const displayStep = user && activeBooking ? 2 : step;
 
   const updateUser = useCallback((nextUser: User | null) => {
     const nextId = nextUser?.id ?? null;
     if (currentUserId.current !== nextId) {
       currentUserId.current = nextId;
       bookingRequest.current += 1;
-      scrollToBooking.current = false;
       setBookings([]);
       setLoadingBookings(Boolean(nextId));
       setAdminUserId(null);
+      setPhoneNumber("");
+      setPhoneTouched(false);
+      setPhoneCountry("SI");
       clearToast();
+      if (nextId) {
+        try {
+          const stored = sessionStorage.getItem("booking-draft");
+          if (stored) {
+            sessionStorage.removeItem("booking-draft");
+            const draft = parseBookingDraft(stored, Date.now());
+            if (draft) {
+              setSelectedServiceId(draft.serviceId);
+              setSelectedSlot(draft.slot);
+              setStep(2);
+            } else {
+              showToast("Your booking selection expired. Please choose a time again.", true);
+            }
+          }
+        } catch {
+          showToast("Could not restore your booking selection. Please choose a time again.", true);
+        }
+      }
     }
     setUser(nextUser);
-  }, [clearToast]);
+  }, [clearToast, showToast]);
   useEffect(() => {
     if (!user) return;
     let active = true;
@@ -217,6 +288,10 @@ export default function BookingPortal() {
         return false;
       }
       setBookings(data ?? []);
+      if (data?.some((booking) => booking.status === "pending" || booking.status === "confirmed")) {
+        setStep(0);
+        setSelectedSlot(null);
+      }
       return true;
     } catch (error) {
       if (requestId === bookingRequest.current) {
@@ -286,6 +361,18 @@ export default function BookingPortal() {
       showToast(t.setup, true);
       return;
     }
+    if (step === 2 && selectedService && selectedSlot) {
+      try {
+        sessionStorage.setItem("booking-draft", JSON.stringify({
+          serviceId: selectedService.id,
+          slot: selectedSlot,
+          savedAt: Date.now(),
+        }));
+      } catch {
+        showToast("Could not save your booking selection. Sign in before choosing a time.", true);
+        return;
+      }
+    }
     setSubmitting(true);
     const { error } = await createSupabaseBrowserClient().auth.signInWithOAuth({
       provider: "google",
@@ -314,21 +401,50 @@ export default function BookingPortal() {
       await signIn();
       return;
     }
+    if (!normalizedPhone) {
+      setPhoneTouched(true);
+      return;
+    }
     setSubmitting(true);
-    const result = await requestBooking({
-      serviceId: selectedService.id,
-      startsAt: selectedSlot.starts_at,
-    });
-    setSubmitting(false);
+    let result: Awaited<ReturnType<typeof requestBooking>>;
+    try {
+      result = await requestBooking({
+        serviceId: selectedService.id,
+        startsAt: selectedSlot.starts_at,
+        phoneNumber: normalizedPhone,
+      });
+    } catch (error) {
+      if (currentUserId.current === user.id) {
+        showToast(error instanceof Error ? error.message : "Could not send your booking request.", true);
+      }
+      return;
+    } finally {
+      setSubmitting(false);
+    }
+    if (currentUserId.current !== user.id) return;
     showToast(
       result.ok ? t.bookingSuccess : result.code === "pending_booking_exists" ? t.pendingLimit : result.code === "confirmed_booking_exists" ? t.confirmedLimit : result.error,
       !result.ok,
     );
     if (result.ok) {
+      bookingRequest.current += 1;
+      setBookings((previous) => [{
+        booking_id: result.bookingId,
+        service_id: selectedService.id,
+        service_name: selectedService.name,
+        duration_minutes: selectedService.duration_minutes,
+        status: "pending",
+        starts_at: selectedSlot.starts_at,
+        ends_at: selectedSlot.ends_at,
+        pending_reschedule_starts_at: null,
+        pending_reschedule_ends_at: null,
+      }, ...previous]);
       setStep(0);
       setSelectedSlot(null);
-      scrollToBooking.current = true;
-      if (!await loadBookings()) scrollToBooking.current = false;
+      setPhoneNumber("");
+      setPhoneTouched(false);
+      setPhoneCountry("SI");
+      await loadBookings(true);
     }
   }
 
@@ -341,6 +457,7 @@ export default function BookingPortal() {
     setSubmitting(false);
     showToast(result.ok ? t.rescheduleSuccess : result.error, !result.ok);
     if (result.ok) await loadBookings();
+    return result.ok;
   }
 
   async function submitCancellation(bookingId: string) {
@@ -351,57 +468,116 @@ export default function BookingPortal() {
     if (result.ok) await loadBookings();
   }
 
+  const selectionDetails = {
+    labels: { service: t.service, duration: t.duration, date: t.date },
+    service: selectedService ? serviceTitle(selectedService, language) : "—",
+    duration: selectedService ? durationLabel(selectedService.duration_minutes, language) : "—",
+    date: selectedSlot ? formatSalonDateTimeRange(selectedSlot.starts_at, selectedSlot.ends_at, language) : t.noTime,
+  };
   const review = (
     <>
-      <div className="space-y-0 text-[13px]">
-        <div className="flex justify-between gap-3 border-b border-[#e7e8dd] py-3"><span className="text-[#5c6e65]">{t.service}</span><strong className="text-right">{selectedService ? serviceTitle(selectedService, language) : "—"}</strong></div>
-        <div className="flex justify-between gap-3 border-b border-[#e7e8dd] py-3"><span className="text-[#5c6e65]">{t.duration}</span><strong className="text-right">{selectedService ? durationLabel(selectedService.duration_minutes, language) : "—"}</strong></div>
-        <div className="flex justify-between gap-3 border-b border-[#e7e8dd] py-3"><span className="text-[#5c6e65]">{t.date}</span><strong className="text-right">{selectedSlot ? formatSalonDateTime(selectedSlot.starts_at, language) : t.noTime}</strong></div>
-      </div>
-      <p className="mt-4 text-[12px] leading-relaxed text-[#5c6e65]">{t.approval}</p>
-      <p className="mt-2 text-[12px] leading-relaxed text-[#5c6e65]">{t.cancelRule}</p>
+      <dl className="overflow-hidden rounded-panel border border-line bg-surface text-sm shadow-sm shadow-ink/5">
+        <div className="flex items-center gap-3 border-b border-line px-4 py-4 sm:px-5">
+          <ReviewIcon kind="date" />
+          <div className="min-w-0 flex-1"><dt className="text-xs text-ink-muted">{t.reviewDate}</dt><dd className="mt-1 font-semibold text-ink">{selectedSlot ? formatSalonDate(selectedSlot.starts_at, language) : t.noTime}</dd></div>
+          <button type="button" className="min-h-11 shrink-0 text-xs font-semibold text-brand-dark hover:underline" onClick={() => { setAvailabilityLoading(true); setStep(1); }}>{t.change}</button>
+        </div>
+        <div className="flex items-center gap-3 border-b border-line px-4 py-4 sm:px-5">
+          <ReviewIcon kind="time" />
+          <div><dt className="text-xs text-ink-muted">{t.reviewTime}</dt><dd className="mt-1 font-semibold text-ink">{selectedSlot ? `${formatSalonTimeRange(selectedSlot.starts_at, selectedSlot.ends_at, language)} (${selectionDetails.duration})` : t.noTime}</dd></div>
+        </div>
+        <div className="flex items-center gap-3 px-4 py-4 sm:px-5">
+          <ReviewIcon kind="service" />
+          <div className="min-w-0 flex-1"><dt className="text-xs text-ink-muted">{t.service}</dt><dd className="mt-1 font-semibold text-ink [overflow-wrap:anywhere]">{selectionDetails.service}</dd></div>
+          <button type="button" className="min-h-11 shrink-0 text-xs font-semibold text-brand-dark hover:underline" onClick={() => setStep(0)}>{t.change}</button>
+        </div>
+      </dl>
+      <section className={`${panelClass} mt-5`} aria-labelledby="contact-heading">
+        <h2 id="contact-heading" className="text-xl font-semibold tracking-tight text-ink">{user ? t.contactTitle : t.signInHeading}</h2>
+        {user ? (
+          <div className="mt-4">
+            <label className="block text-sm font-semibold text-ink" htmlFor="booking-phone">{t.phoneLabel}</label>
+            <p id="booking-phone-help" className="mt-1 text-xs leading-relaxed text-ink-muted">{t.phoneHelp}</p>
+            <div className="mt-3 flex min-w-0 overflow-hidden rounded-control border border-line-strong bg-surface">
+              <select aria-label={t.countryCode} className="w-32 min-w-0 shrink-0 rounded-l-control border-r border-line bg-surface px-2 text-sm text-ink focus-visible:!outline-offset-[-3px]" value={phoneCountry} onChange={(event) => {
+                const country = phoneCountries.find((item) => item.code === event.target.value);
+                if (country) setPhoneCountry(country.code);
+              }}>
+                {phoneCountries.map(({ code, name, callingCode }) => <option key={code} value={code} aria-label={`${name} +${callingCode}`}>{code} +{callingCode}</option>)}
+              </select>
+              <input id="booking-phone" className="min-h-12 min-w-0 flex-1 rounded-r-control bg-surface px-3 text-sm text-ink focus-visible:!outline-offset-[-3px]" type="tel" autoComplete="tel-national" inputMode="tel" maxLength={40} placeholder={phoneCountry === "SI" ? "040 123 456" : t.phoneLabel} value={phoneNumber} onChange={(event) => setPhoneNumber(event.target.value)} onBlur={() => setPhoneTouched(true)} aria-invalid={phoneTouched && !normalizedPhone} aria-describedby={`booking-phone-help${phoneTouched && !normalizedPhone ? " booking-phone-error" : ""}`} required />
+            </div>
+            {phoneTouched && !normalizedPhone && <p id="booking-phone-error" className="mt-2 text-xs text-[#9b3030]" role="alert">{t.phoneInvalid}</p>}
+          </div>
+        ) : (
+          <>
+            <p className="mt-2 text-sm leading-relaxed text-ink-muted">{t.signInHelp}</p>
+            <GoogleSignInButton className="mt-4 min-h-12 w-full" label={t.signInToBook} onClick={() => void signIn()} disabled={submitting} />
+          </>
+        )}
+      </section>
+      <p className="mt-4 text-xs leading-relaxed text-ink-muted">{t.approval}</p>
+      <p className="mt-2 text-xs leading-relaxed text-ink-muted">{t.cancelRule}</p>
     </>
   );
+  const actionDisabled = bookingFormDisabled
+    || (step === 1 && (!selectedSlot || availabilityLoading))
+    || (step === 2 && (!configured || !selectedSlot || submitting || !user || !normalizedPhone));
+  const actionLabel = step === 0 ? t.selectTime : step === 1 ? t.next : submitting ? t.waiting : t.request;
+
+  function advanceBooking() {
+    if (actionDisabled) return;
+    if (step === 2) {
+      void submitBooking();
+    } else {
+      setStep(step === 0 ? 1 : 2);
+    }
+  }
 
   return (
-    <main className="min-h-screen pb-[env(safe-area-inset-bottom)]" lang={language}>
+    <main className="min-h-screen pb-[max(5rem,env(safe-area-inset-bottom))]" lang={language}>
       <Toast notice={notice} />
       <AppHeader>
-        {user?.id === adminUserId && <Link className={secondaryButton} href="/admin">{t.adminHint}</Link>}
-        <LanguageSwitch language={language} onChange={setLanguage} />
         {user ? (
-          <button type="button" className={secondaryButton} onClick={signOut}>{t.signOut}</button>
+          <button type="button" className={quietButton} onClick={signOut}>{t.signOut}</button>
         ) : (
-          <button type="button" className={secondaryButton} onClick={signIn} disabled={submitting}>{t.signIn}</button>
+          <GoogleSignInButton label={t.signIn} onClick={() => void signIn()} disabled={submitting} />
         )}
       </AppHeader>
 
-      <div className={`${pageWidth} my-6 sm:my-8`}>
-          <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(240px,0.65fr)]">
-            <section id="book" className={`${panelClass} scroll-mt-4`} aria-labelledby="booking-heading">
-              <p className="flex items-center gap-2 text-[11px] font-bold tracking-[0.14em] text-[#96563f] uppercase"><span aria-hidden="true" className="h-px w-6 bg-[#c97e61]" />{t.navBook}</p>
-              <ol className="my-4 flex flex-wrap items-center gap-2 text-[11px] text-[#5c6e65]" aria-label={`${t.step} ${step + 1} / 3`}>
-                {[t.service, t.timeLabel, t.review].map((label, index) => (
-                  <li key={label} className="flex items-center gap-2">
-                    {index > 0 && <span className="h-px w-3 bg-[#d8ddd2]" aria-hidden="true" />}
-                    <span className={`grid size-7 place-items-center rounded-[7px] border ${step === index ? "border-[#285c4b] bg-[#285c4b] text-white" : "border-[#d8ddd2] text-[#5c6e65]"}`} aria-current={step === index ? "step" : undefined}>{index + 1}</span>
-                    <span className="hidden sm:inline">{label}</span>
+      <div className={`${pageWidth} my-6 max-w-6xl sm:my-9`}>
+          <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)] lg:gap-10">
+            <section id="book" className="min-w-0 scroll-mt-4" aria-labelledby="booking-heading">
+              <ol className="mb-8 flex flex-wrap items-center gap-1 text-xs text-ink-muted sm:mb-10 sm:gap-2 sm:text-sm" aria-label={`${t.step} ${displayStep + 1} / 3`}>
+                {[t.service, t.timeStep, t.review].map((label, index) => (
+                  <li key={label} className="flex items-center gap-1 sm:gap-2">
+                    {index > 0 && <span className={`h-px w-2 sm:w-7 ${index <= displayStep ? "bg-brand-border" : "bg-line"}`} aria-hidden="true" />}
+                    <span className={`grid size-6 shrink-0 place-items-center rounded-full border text-xs font-semibold sm:size-7 ${displayStep === index ? "border-brand bg-brand-soft text-brand-dark" : index < displayStep ? "border-brand bg-brand text-white" : "border-line bg-surface text-ink-muted"}`} aria-current={displayStep === index ? "step" : undefined}>{index < displayStep ? "✓" : index + 1}</span>
+                    <span className={displayStep === index ? "font-semibold text-ink" : ""}>{label}</span>
                   </li>
                 ))}
               </ol>
-              <h1 id="booking-heading" className="mb-6 font-['Georgia',serif] text-[29px] font-normal tracking-[-0.04em] text-[#25332e] sm:text-[34px]" aria-live="polite">{step === 0 ? t.serviceLabel : step === 1 ? t.timeLabel : t.review}</h1>
+              <h1 id="booking-heading" className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl" aria-live="polite">{displayStep === 0 ? t.serviceLabel : displayStep === 1 ? t.timeLabel : activeBooking ? t.review : t.reviewHeading}</h1>
+              <p className="mt-2 mb-6 text-sm leading-relaxed text-ink-muted sm:mb-8 sm:text-base">{activeBooking ? activeBooking.status === "pending" ? t.pendingReviewHelp : t.confirmedReviewHelp : step === 0 ? t.serviceHelp : step === 1 ? t.timeHelp : t.reviewHelp}</p>
 
-              <fieldset disabled={bookingFormDisabled} aria-describedby={user && (pendingBooking || confirmedBooking) ? "booking-form-restriction" : undefined} className="min-w-0">
+              {activeBooking && user ? (
+                <section id="my-bookings" className={`${panelClass} max-w-3xl scroll-mt-4`} aria-labelledby="account-heading">
+                  <h2 id="account-heading" className="mb-4 text-xl font-semibold tracking-tight text-ink">{t.summary}</h2>
+                  <CustomerBookingRow key={activeBooking.booking_id} booking={activeBooking} language={language} onReschedule={submitReschedule} onCancel={submitCancellation} busy={submitting} />
+                </section>
+              ) : user && loadingBookings ? (
+                <p className={mutedText} role="status">{t.loadingBookings}</p>
+              ) : <fieldset disabled={bookingFormDisabled} className="min-w-0">
                 {step === 0 && (
-                  <div className="flex flex-col gap-2">
-                    {services.map((service, index) => (
-                      <button type="button" className="flex min-h-[78px] items-center justify-between gap-3 border border-[#e5e5d9] bg-[#fbfaf6] p-4 text-left transition-colors hover:not-disabled:border-[#9aafa0] aria-pressed:border-[#84a18e] aria-pressed:bg-[#edf4e9]" key={service.id} aria-pressed={selectedServiceId === service.id} onClick={() => {
+                  <div className="flex flex-col gap-3">
+                    {services.map((service) => (
+                      <button type="button" className="group flex min-h-20 items-center justify-between gap-4 rounded-card border border-line bg-surface px-5 py-4 text-left transition-colors hover:not-disabled:border-brand-border hover:not-disabled:aria-[pressed=false]:bg-surface-muted aria-pressed:border-brand" key={service.id} aria-pressed={selectedServiceId === service.id} onClick={() => {
                         if (selectedServiceId === service.id) return;
                         setSelectedServiceId(service.id);
                         setSelectedSlot(null);
                       }}>
-                        <span className="flex min-w-0 items-center gap-3.5"><span aria-hidden="true" className="grid size-10 shrink-0 place-items-center bg-white font-['Georgia',serif] text-[14px] text-[#a66a50]">{String(index + 1).padStart(2, "0")}</span><span className="min-w-0"><strong className="block text-[14px] text-[#25332e]">{serviceTitle(service, language)}</strong><span className="mt-1 block text-[12px] text-[#5c6e65]">{durationLabel(service.duration_minutes, language)}</span></span></span>
-                        <span aria-hidden="true" className="grid size-6 shrink-0 place-items-center rounded-full border border-[#9eafa5] text-[13px] text-[#285c4b]">{selectedServiceId === service.id ? "✓" : ""}</span>
+                        <span className="min-w-0"><strong className="block text-base font-semibold text-ink">{serviceTitle(service, language)}</strong><span className="mt-1 block text-sm text-ink-muted">{durationLabel(service.duration_minutes, language)}</span></span>
+                        <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full border border-line-strong text-lg text-ink-muted group-aria-pressed:border-brand group-aria-pressed:bg-brand group-aria-pressed:text-white">{selectedServiceId === service.id ? "✓" : "+"}</span>
                       </button>
                     ))}
                   </div>
@@ -411,51 +587,47 @@ export default function BookingPortal() {
                     <div hidden={step !== 1}>
                       <AvailabilityPicker key={selectedService.id} dateInputId="booking-availability-date" serviceId={selectedService.id} language={language} selectedSlot={selectedSlot} onSelect={setSelectedSlot} onLoadingChange={setAvailabilityLoading} active={step === 1 && !bookingFormDisabled} />
                     </div>
-                  ) : step === 1 ? <div className="border border-dashed border-[#c9cdbf] p-4 text-[13px] text-[#5c6e65]">{t.setup}</div> : null
+                  ) : step === 1 ? <div className="rounded-card border border-dashed border-line-strong p-4 text-[13px] text-ink-muted">{t.setup}</div> : null
                 )}
                 {step === 2 && review}
-                <div className="mt-6 flex justify-between gap-3 [&>button:last-child]:ml-auto">
+                <div className={`mt-6 flex justify-between gap-3 ${step === 0 ? "lg:hidden" : ""}`}>
                   {step > 0 && <button className={secondaryButton} type="button" onClick={() => { if (step === 2) setAvailabilityLoading(true); setStep(step === 2 ? 1 : 0); }}>{t.back}</button>}
-                  {step < 2 ? (
-                    <button className={primaryButton} type="button" disabled={step === 1 && (!selectedSlot || availabilityLoading)} onClick={() => setStep(step === 0 ? 1 : 2)}>{step === 0 ? t.selectTime : t.next} <span aria-hidden="true">→</span></button>
-                  ) : (
-                    <button className={primaryButton} type="button" disabled={!configured || !selectedSlot || submitting} onClick={submitBooking}>{submitting ? t.waiting : user ? t.request : t.signInToBook}</button>
-                  )}
+                  {(step < 2 || user) && <button className={`${primaryButton} ml-auto min-h-12 flex-1 sm:max-w-56 lg:hidden`} type="button" disabled={actionDisabled} onClick={advanceBooking}>{actionLabel}{step < 2 && <span aria-hidden="true">→</span>}</button>}
                 </div>
-              </fieldset>
-              {user && (pendingBooking || confirmedBooking) && (
-                <p id="booking-form-restriction" className="mt-4 text-[13px] text-[#80510f]" role="status">{pendingBooking ? t.pendingLimit : t.confirmedLimit}</p>
-              )}
+              </fieldset>}
             </section>
-            <div className={showBookingSection ? "grid min-w-0 gap-5" : "hidden min-w-0 lg:block"}>
-              {showBookingSection && <section id="my-bookings" className={`${panelClass} min-w-0 scroll-mt-4`} aria-labelledby="account-heading">
-                  <h2 id="account-heading" className="mb-4 font-['Georgia',serif] text-[22px] tracking-[-0.03em] text-[#25332e]">{t.summary}</h2>
-                  {loadingBookings ? <p className={mutedText} role="status">{t.loadingBookings}</p> : activeBooking ? (
-                    <CustomerBookingRow key={activeBooking.booking_id} booking={activeBooking} language={language} onReschedule={submitReschedule} onCancel={submitCancellation} busy={submitting} />
-                  ) : null}
-                </section>}
-              <section className="hidden border border-[#e6e3d8] bg-[#f7f4eb] p-6 lg:block" aria-labelledby="booking-guide-heading">
-                <p className="mb-3 h-1 w-8 bg-[#c97e61]" aria-hidden="true" />
-                <h2 id="booking-guide-heading" className="font-['Georgia',serif] text-[22px] tracking-[-0.03em] text-[#25332e]">{t.guideTitle}</h2>
-                <ol className="mt-5 grid gap-4">
-                  {[
-                    { title: t.guideChoose, details: t.guideChooseDetails },
-                    { title: t.guideApproval, details: t.guideApprovalDetails },
-                    { title: t.guideChanges, details: t.guideChangesDetails },
-                  ].map((item, index) => (
-                    <li key={item.title} className="flex gap-3 border-t border-[#e1ded1] pt-4">
-                      <span className="font-['Georgia',serif] text-[13px] text-[#a66a50]" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
-                      <div>
-                        <h3 className="text-[13px] font-semibold text-[#25332e]">{item.title}</h3>
-                        <p className="mt-1 text-[13px] leading-relaxed text-[#5c6e65]">{item.details}</p>
-                      </div>
-                    </li>
-                  ))}
-                </ol>
+            {!bookingFormDisabled && <div className="hidden min-w-0 lg:block">
+              <section className={`${panelClass} min-w-0`} aria-labelledby="selection-heading">
+                <p className="mb-4 border-b border-line pb-4 text-sm font-semibold text-brand-dark">Kod Klemze</p>
+                <h2 id="selection-heading" className="text-xl font-semibold tracking-tight text-ink">{t.selection}</h2>
+                <BookingSelectionDetails {...selectionDetails} compact />
+                <div className="border-t border-line pt-4">
+                  <button className={`${primaryButton} min-h-12 w-full`} type="button" disabled={actionDisabled} onClick={advanceBooking}>{step < 2 ? t.continue : actionLabel}</button>
+                  {step === 1 && !selectedSlot && <p className="mt-2 text-center text-xs text-ink-muted">{t.chooseTimeHint}</p>}
+                  {step === 2 && !user && <p className="mt-2 text-center text-xs text-ink-muted">{t.signInHint}</p>}
+                </div>
               </section>
-            </div>
+            </div>}
+            {user && activeBooking && <section className={`${panelClass} hidden min-w-0 lg:block`} aria-labelledby="booking-status-heading">
+              <p className="mb-4 border-b border-line pb-4 text-sm font-semibold text-brand-dark">Kod Klemze</p>
+              <h2 id="booking-status-heading" className="text-xl font-semibold tracking-tight text-ink">{t.bookingStatus}</h2>
+              <p className="mt-4 text-sm font-semibold text-ink">
+                {activeBooking.status === "pending" || activeBooking.pending_reschedule_starts_at ? t.pending : t.confirmed}
+              </p>
+              <p className="mt-2 text-sm leading-relaxed text-ink-muted">
+                {activeBooking.status === "pending" ? t.pendingStatusDetail : activeBooking.pending_reschedule_starts_at ? t.rescheduleStatusDetail : t.confirmedStatusDetail}
+              </p>
+              {activeBooking.pending_reschedule_starts_at && (
+                <p className="mt-4 border-t border-line pt-4 text-sm text-ink">
+                  <span className="block text-xs text-ink-muted">{t.pendingReschedule}</span>
+                  <strong className="mt-1 block">{formatSalonDateTime(activeBooking.pending_reschedule_starts_at, language)}</strong>
+                </p>
+              )}
+            </section>}
           </div>
       </div>
+      <AppFooter language={language} onChange={setLanguage} />
+      {user?.id === adminUserId && <RoleSwitch href="/admin" label={t.adminHint} />}
     </main>
   );
 }
@@ -469,7 +641,7 @@ function CustomerBookingRow({
 }: {
   booking: BookingView;
   language: Language;
-  onReschedule: (bookingId: string, slot: Slot) => Promise<void>;
+  onReschedule: (bookingId: string, slot: Slot) => Promise<boolean>;
   onCancel: (bookingId: string) => Promise<void>;
   busy: boolean;
 }) {
@@ -490,39 +662,42 @@ function CustomerBookingRow({
         <AvailabilityPicker dateInputId={`reschedule-availability-date-${booking.booking_id}`} serviceId={booking.service_id} language={language} selectedSlot={selectedSlot} onSelect={setSelectedSlot} onLoadingChange={setAvailabilityLoading} />
         <div className="mt-4 flex justify-between gap-3">
           <button type="button" className={secondaryButton} onClick={() => setRescheduling(false)}>{t.back}</button>
-          <button type="button" className={primaryButton} disabled={busy || availabilityLoading || !selectedSlot} onClick={() => { if (selectedSlot) void onReschedule(booking.booking_id, selectedSlot); }}>{t.sendReschedule}</button>
+          <button type="button" className={primaryButton} disabled={busy || availabilityLoading || !selectedSlot} onClick={async () => {
+            if (selectedSlot && await onReschedule(booking.booking_id, selectedSlot)) setRescheduling(false);
+          }}>{t.sendReschedule}</button>
         </div>
       </div>
     );
   }
 
   return (
-    <article className="border border-[#e5e5d9] bg-[#fbfaf6] p-4">
+    <article className="min-w-0">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-[11px] font-medium text-[#5c6e65]">{t.service}</p>
-          <h3 className="mt-1 text-[16px] font-semibold text-[#25332e]">{serviceTitle({ id: booking.service_id, name: booking.service_name, duration_minutes: booking.duration_minutes }, language)}</h3>
+          <p className="text-[11px] font-medium text-ink-muted">{t.service}</p>
+          <h3 className="mt-1 text-base font-semibold text-ink">{serviceTitle({ id: booking.service_id, name: booking.service_name, duration_minutes: booking.duration_minutes }, language)}</h3>
         </div>
         <span className={`inline-flex rounded-full px-3 py-1 text-[11px] font-semibold ${statusStyle}`}>{statusText}</span>
       </div>
-      <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-[#e7e8dd] pt-4 text-[13px]">
-        <div className="min-w-0"><dt className="text-[11px] text-[#5c6e65]">{t.date}</dt><dd className="mt-1 font-semibold text-[#34453f]">{formatSalonDateTime(booking.starts_at, language)}</dd></div>
-        <div className="min-w-0"><dt className="text-[11px] text-[#5c6e65]">{t.duration}</dt><dd className="mt-1 font-semibold text-[#34453f]">{durationLabel(booking.duration_minutes, language)}</dd></div>
+      <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-line pt-4 text-[13px]">
+        <div className="min-w-0"><dt className="text-[11px] text-ink-muted">{t.date}</dt><dd className="mt-1 font-semibold text-ink">{formatSalonDateTime(booking.starts_at, language)}</dd></div>
+        <div className="min-w-0"><dt className="text-[11px] text-ink-muted">{t.duration}</dt><dd className="mt-1 font-semibold text-ink">{durationLabel(booking.duration_minutes, language)}</dd></div>
       </dl>
-      {booking.pending_reschedule_starts_at && <p className="mt-3 text-[13px] text-[#5c6e65]">{t.pendingReschedule}: {formatSalonDateTime(booking.pending_reschedule_starts_at, language)}</p>}
+      {booking.pending_reschedule_starts_at && <p className="mt-3 text-[13px] text-ink-muted">{t.pendingReschedule}: {formatSalonDateTime(booking.pending_reschedule_starts_at, language)}</p>}
       {(booking.status === "pending" || booking.status === "confirmed") && (
-        <div className="mt-3 -mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-[#e7e8dd] pt-1">
-          {booking.status === "confirmed" && !booking.pending_reschedule_starts_at && (
-            <button type="button" className="inline-flex min-h-11 items-center gap-1.5 px-1 text-left text-[12px] font-semibold text-[#285c4b] hover:not-disabled:text-[#183e31] hover:not-disabled:underline" onClick={() => { setRescheduling(true); setAvailabilityLoading(true); setSelectedSlot(null); }}>
-              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="size-3.5 shrink-0"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" /></svg>
-              {t.reschedule}
+        <>
+          <p className="mt-3 text-xs leading-relaxed text-ink-muted">{t.cancelRule}</p>
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
+            {booking.status === "confirmed" && !booking.pending_reschedule_starts_at && (
+              <button type="button" className={secondaryButton} disabled={busy} onClick={() => { setRescheduling(true); setAvailabilityLoading(true); setSelectedSlot(null); }}>
+                {t.reschedule}
+              </button>
+            )}
+            <button type="button" className={dangerButton} disabled={busy} onClick={() => void onCancel(booking.booking_id)}>
+              {t.cancel}
             </button>
-          )}
-          <button type="button" className="inline-flex min-h-11 items-center gap-1.5 px-1 text-[12px] font-semibold text-[#a13c3c] hover:not-disabled:text-[#7f2424] hover:not-disabled:underline" disabled={busy} onClick={() => void onCancel(booking.booking_id)}>
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" className="size-3.5 shrink-0"><path d="m6 6 12 12M18 6 6 18" /></svg>
-            {t.cancel}
-          </button>
-        </div>
+          </div>
+        </>
       )}
     </article>
   );

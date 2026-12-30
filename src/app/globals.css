@@ -1,5 +1,23 @@
 @import "tailwindcss";
 
+@theme {
+  --color-canvas: #f8f8f5;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f4f7f3;
+  --color-line: #e1e7df;
+  --color-line-strong: #b7c8ba;
+  --color-ink: #20302a;
+  --color-ink-muted: #52675b;
+  --color-brand: #2f6d4e;
+  --color-brand-dark: #24563e;
+  --color-brand-soft: #edf5ef;
+  --color-brand-border: #8dbb9c;
+  --color-warm: #9c5e47;
+  --radius-control: 0.625rem;
+  --radius-card: 0.875rem;
+  --radius-panel: 1rem;
+}
+
 html {
   scrollbar-gutter: stable;
 }

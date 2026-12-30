@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { startTransition, useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 
@@ -18,14 +18,18 @@ import { weekStart } from "@/lib/admin-calendar";
 import type { AdminBooking, AdminCustomer, AdminOverview, AdminService } from "@/lib/admin-types";
 import { addCalendarDays, calendarDateInTimeZone } from "@/lib/availability-search";
 import { formatSalonDateTime, localDateTimeInSalon, SALON_TIME_ZONE } from "@/lib/format";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import AdminWeekCalendar from "@/components/admin-week-calendar";
 import Pagination from "@/components/pagination";
 import { Toast, useToast } from "@/components/toast";
-import { AppHeader, confirmedBadgeColors, dangerButton, formClass, LanguageSwitch, mutedText, noticeClass, pageWidth, panelClass, primaryButton, secondaryButton, type Language } from "@/components/ui";
+import { AppFooter, AppHeader, confirmedBadgeColors, dangerButton, formClass, mutedText, noticeClass, pageWidth, panelClass, primaryButton, quietButton, RoleSwitch, secondaryButton, type Language } from "@/components/ui";
 
 const words = {
   sl: {
     title: "Upravljanje terminov",
+    signOut: "Odjava",
+    signOutFailed: "Odjava ni uspela. Poskusite znova.",
+    subtitle: "Preglejte koledar in odgovorite na zahteve strank.",
     loading: "Nalaganje …",
     denied: "Za dostop se prijavite z Googlovim računom brivca.",
     config: "Admin dostop še ni nastavljen. Preverite konfiguracijo Supabase in ADMIN_GOOGLE_EMAILS.",
@@ -38,6 +42,7 @@ const words = {
     reject: "Zavrni",
     reschedule: "Predlagan nov termin",
     service: "Storitev",
+    phone: "Telefon",
     date: "Datum in ura",
     statusPending: "Čaka na potrditev",
     statusConfirmed: "Potrjeno",
@@ -76,6 +81,9 @@ const words = {
   },
   en: {
     title: "Booking management",
+    signOut: "Sign out",
+    signOutFailed: "Could not sign out. Please try again.",
+    subtitle: "Review your calendar and respond to customer requests.",
     loading: "Loading …",
     denied: "Sign in with the barber's Google account to access this page.",
     config: "Admin access is not configured. Check Supabase and ADMIN_GOOGLE_EMAILS.",
@@ -88,6 +96,7 @@ const words = {
     reject: "Reject",
     reschedule: "Reschedule request",
     service: "Service",
+    phone: "Phone",
     date: "Date and time",
     statusPending: "Awaiting approval",
     statusConfirmed: "Confirmed",
@@ -127,11 +136,13 @@ const words = {
 } as const;
 
 export default function AdminDashboard() {
+  const router = useRouter();
   const [language, setLanguage] = useState<Language>("sl");
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [error, setError] = useState("");
   const { notice, showToast, clearToast } = useToast();
   const [busy, setBusy] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [page, setPage] = useState(0);
   const [week, setWeek] = useState("");
   const [loadedWeek, setLoadedWeek] = useState("");
@@ -141,6 +152,23 @@ export default function AdminDashboard() {
   const [flyingRequestId, setFlyingRequestId] = useState<string | null>(null);
   const overviewRequest = useRef(0);
   const t = words[language];
+
+  async function signOut() {
+    setSigningOut(true);
+    clearToast();
+    try {
+      const { error } = await createSupabaseBrowserClient().auth.signOut();
+      if (error) {
+        showToast(error.message, true);
+        return;
+      }
+      router.replace("/");
+    } catch (signOutError) {
+      showToast(signOutError instanceof Error ? signOutError.message : t.signOutFailed, true);
+    } finally {
+      setSigningOut(false);
+    }
+  }
 
   useEffect(() => {
     const today = calendarDateInTimeZone(new Date(), SALON_TIME_ZONE);
@@ -292,19 +320,21 @@ export default function AdminDashboard() {
   }
 
   return (
-    <main className="min-h-screen pb-[max(2rem,env(safe-area-inset-bottom))]" lang={language}>
+    <main className="min-h-screen pb-[max(5rem,env(safe-area-inset-bottom))]" lang={language}>
       {!creatingBooking && !selectedBooking && <Toast notice={notice} />}
       <AppHeader>
-        <Link className={secondaryButton} href="/">{t.customerView}</Link>
-        <LanguageSwitch language={language} onChange={setLanguage} />
+        <button type="button" className={quietButton} onClick={() => void signOut()} disabled={signingOut}>{t.signOut}</button>
       </AppHeader>
-      <div className={`${pageWidth} my-6 sm:my-8`}>
+      <div className={`${pageWidth} my-6 sm:my-9`}>
           {error && <div className={noticeClass(true)} role="alert">{error}</div>}
           {!overview && !error && <p className={mutedText}>{t.loading}</p>}
           {overview && (
             <>
-              <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-                <h1 className="font-['Georgia',serif] text-[28px] tracking-[-0.04em] text-[#25332e] sm:text-[32px]">{t.title}</h1>
+              <div className="mb-6 flex flex-wrap items-end justify-between gap-4 sm:mb-8">
+                <div>
+                  <h1 className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl">{t.title}</h1>
+                  <p className="mt-2 text-sm leading-relaxed text-ink-muted sm:text-base">{t.subtitle}</p>
+                </div>
                 <button className={primaryButton} type="button" onClick={() => { setError(""); setSelectedBookingId(null); setCreatingBooking(true); }}><span aria-hidden="true">＋</span> {t.newBooking}</button>
               </div>
               {creatingBooking && (
@@ -320,10 +350,9 @@ export default function AdminDashboard() {
                   }} />
                 </BookingDialog>
               )}
-              <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+              <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
                 <div className="grid min-w-0 gap-4">
                   <section id="admin-calendar" className={`${panelClass} min-w-0 scroll-mt-4`} aria-labelledby="calendar-heading">
-                    <h2 id="calendar-heading" className="mb-4 font-['Georgia',serif] text-[21px] tracking-[-0.03em] text-[#25332e]">{t.calendar}</h2>
                     {loadedWeek !== week ? <p className={mutedText}>{t.loading}</p> : (
                       <AdminWeekCalendar bookings={overview.bookings} week={week} selectedDay={selectedDay} selectedBookingId={selectedBookingId} language={language} onWeekChange={(offset) => {
                         setWeek(addCalendarDays(week, offset * 7));
@@ -333,27 +362,27 @@ export default function AdminDashboard() {
                     )}
                   </section>
                 </div>
-                <div className="grid min-w-0 content-start gap-4">
-                  <section id="admin-requests" className="min-w-0 scroll-mt-4" aria-labelledby="requests-heading">
-                    <div className="mb-3 flex items-center justify-between gap-3">
-                      <h2 id="requests-heading" className="font-['Georgia',serif] text-[21px] tracking-[-0.03em] text-[#25332e]">{t.requests}</h2>
-                      <span className="rounded-full bg-[#e5f0e8] px-3 py-1 text-[12px] font-semibold text-[#245a48]" aria-label={`${pendingCount} ${t.pendingCount}`}>{pendingCount}</span>
+                <div className="grid min-w-0 content-start gap-5">
+                  <section id="admin-requests" className={`${panelClass} min-w-0 scroll-mt-4`} aria-labelledby="requests-heading">
+                    <div className="flex items-center justify-between gap-3">
+                      <h2 id="requests-heading" className="text-xl font-semibold tracking-tight text-ink">{t.requests}</h2>
+                      <span className="rounded-full bg-brand-soft px-3 py-1 text-xs font-semibold text-brand-dark" aria-label={`${pendingCount} ${t.pendingCount}`}>{pendingCount}</span>
                     </div>
                     {pendingBookings.length ? (
                       <>
-                        <p className="mb-3 text-[12px] text-[#5c6e65]">{t.oldestFirst}</p>
-                        <div className="relative mx-2 mb-4 pt-3" aria-live="polite">
-                          {pendingBookings.length > 2 && <div aria-hidden="true" className="absolute inset-x-4 top-0 h-full rotate-[-2deg] border border-[#eadcb8] bg-[#f7efd9]" />}
-                          {pendingBookings.length > 1 && <div aria-hidden="true" className="absolute inset-x-2 top-1 h-full rotate-[1deg] border border-[#eadcb8] bg-[#fff7e2]" />}
-                          <div className={`relative border border-[#ead6a9] bg-[#fffaf0] p-4 shadow-[0_8px_24px_rgb(74_58_25_/_12%)] transition-[translate,rotate,opacity] duration-300 ease-in motion-reduce:transition-none ${flyingRequestId === pendingBookings[0].id ? "pointer-events-none translate-x-16 -translate-y-8 rotate-6 opacity-0" : ""}`}>
+                        <p className="mt-2 text-xs text-ink-muted">{t.oldestFirst}</p>
+                        <div className="relative mx-1 mb-2 mt-3 pt-3" aria-live="polite">
+                          {pendingBookings.length > 2 && <div aria-hidden="true" className="absolute inset-x-4 top-0 h-full rotate-[-2deg] rounded-card border border-line bg-brand-soft" />}
+                          {pendingBookings.length > 1 && <div aria-hidden="true" className="absolute inset-x-2 top-1 h-full rotate-[1deg] rounded-card border border-line bg-surface-muted" />}
+                          <div className={`relative rounded-card border border-line bg-surface p-4 shadow-sm shadow-ink/5 transition-[translate,rotate,opacity] duration-300 ease-in motion-reduce:transition-none ${flyingRequestId === pendingBookings[0].id ? "pointer-events-none translate-x-16 -translate-y-8 rotate-6 opacity-0" : ""}`}>
                             {bookingCard(pendingBookings[0], false, true)}
                           </div>
                         </div>
                       </>
-                    ) : <div className={`${panelClass} ${mutedText}`}>{t.noRequests}</div>}
+                    ) : <p className="mt-4 rounded-card bg-surface-muted p-4 text-sm text-ink-muted">{t.noRequests}</p>}
                   </section>
                   <details className={panelClass}>
-                    <summary className="cursor-pointer text-[14px] font-semibold text-[#285c4b]">{t.history}</summary>
+                    <summary className="cursor-pointer text-sm font-semibold text-brand-dark">{t.history}</summary>
                     <div className="mt-4">
                       {cancelledBookings.length ? bookingCard(cancelledBookings[currentPage]) : <p className={mutedText}>{t.empty}</p>}
                       <Pagination page={currentPage} pages={cancelledBookings.length} onChange={setPage} previous={t.previous} next={t.next} />
@@ -365,6 +394,8 @@ export default function AdminDashboard() {
             </>
           )}
       </div>
+      <AppFooter language={language} onChange={setLanguage} />
+      <RoleSwitch href="/" label={t.customerView} />
     </main>
   );
 }
@@ -480,7 +511,7 @@ function ManualBookingForm({
         <span>{t.start}</span>
         <input name="startsAt" type="datetime-local" step={900} required />
       </label>
-      <p>{t.pastHint}</p>
+      <p className={mutedText}>{t.pastHint}</p>
       <button className={primaryButton} disabled={busy || searching || services.length === 0}>{t.createBooking}</button>
     </form>
   );
@@ -505,7 +536,7 @@ function BookingDialog({
 
   return (
     <dialog
-      className="m-auto max-h-[calc(100dvh_-_32px)] w-[min(480px,calc(100%_-_32px))] overflow-y-auto border border-[#e5e5d9] bg-white p-5 text-[#25332e] shadow-[0_16px_48px_rgb(25_40_60_/_20%)] backdrop:bg-[rgb(25_40_60_/_45%)]"
+      className="m-auto max-h-[calc(100dvh_-_32px)] w-[min(480px,calc(100%_-_32px))] overflow-y-auto rounded-panel border border-line bg-surface p-5 text-ink shadow-xl shadow-ink/10 backdrop:bg-black/40 sm:p-6"
       ref={dialog}
       onClose={onClose}
       onKeyDown={(event) => {
@@ -516,7 +547,7 @@ function BookingDialog({
       }}
       aria-labelledby="booking-dialog-title"
     >
-      <div className="mb-5 flex items-center justify-between gap-3 [&_h2]:text-[20px] [&_h2]:font-semibold [&_h2]:text-[#25332e]">
+      <div className="mb-5 flex items-center justify-between gap-3 [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:tracking-tight [&_h2]:text-ink">
         <h2 id="booking-dialog-title">{title}</h2>
         <button type="button" className={`${secondaryButton} !w-11 !px-0 !text-[22px]`} aria-label={closeLabel} onClick={() => dialog.current?.close()}>×</button>
       </div>
@@ -590,37 +621,38 @@ function AdminBookingCard({
     return (
       <article>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-[10px] font-bold tracking-[0.12em] text-[#96563f] uppercase">{proposal ? t.rescheduleRequest : t.newRequest}</p>
-          <span className="bg-[#fff0d6] px-2 py-1 text-[10px] font-semibold text-[#80510f]">{t.statusPending}</span>
+          <p className="text-xs font-semibold text-warm">{proposal ? t.rescheduleRequest : t.newRequest}</p>
+          <span className="rounded-full bg-[#fff0d6] px-2 py-1 text-[10px] font-semibold text-[#80510f]">{t.statusPending}</span>
         </div>
-        <h3 className="mt-3 text-[16px] font-semibold text-[#25332e] [overflow-wrap:anywhere]">{booking.customer_name}</h3>
-        {booking.customer_email && <p className="mt-1 text-[12px] text-[#5c6e65] [overflow-wrap:anywhere]">{booking.customer_email}</p>}
+        <h3 className="mt-4 text-base font-semibold text-ink [overflow-wrap:anywhere]">{booking.customer_name}</h3>
+        {booking.customer_email && <p className="mt-1 text-xs text-ink-muted [overflow-wrap:anywhere]">{booking.customer_email}</p>}
+        {booking.phone_number && <p className="mt-1 text-xs text-ink-muted">{t.phone}: <a className="text-brand-dark underline" href={`tel:${booking.phone_number}`}>{booking.phone_number}</a></p>}
 
-        <dl className="mt-4 border-t border-[#eadcb8] pt-3">
+        <dl className="mt-4 border-t border-line pt-4">
           <div>
-            <dt className="text-[11px] text-[#5c6e65]">{t.service}</dt>
-            <dd className="mt-1 text-[13px] font-semibold text-[#25332e] [overflow-wrap:anywhere]">{booking.service_name}</dd>
+            <dt className="text-xs text-ink-muted">{t.service}</dt>
+            <dd className="mt-1 text-sm font-semibold text-ink [overflow-wrap:anywhere]">{booking.service_name}</dd>
           </div>
           {proposal && (
-            <div className="mt-3 border-l-2 border-[#c7d0c4] pl-3">
-              <dt className="text-[11px] text-[#5c6e65]">{t.currentTime}</dt>
-              <dd className="mt-1 text-[13px] font-semibold text-[#34453f]">{formatSalonDateTime(booking.starts_at, language)}</dd>
+            <div className="mt-4">
+              <dt className="text-xs text-ink-muted">{t.currentTime}</dt>
+              <dd className="mt-1 text-sm font-semibold text-ink">{formatSalonDateTime(booking.starts_at, language)}</dd>
             </div>
           )}
-          <div className="mt-3 border-l-2 border-[#c97e61] pl-3">
-            <dt className="text-[11px] text-[#5c6e65]">{proposal ? t.proposedTime : t.requestedTime}</dt>
-            <dd className="mt-1 text-[14px] font-semibold text-[#25332e]">{formatSalonDateTime(proposal?.starts_at ?? booking.starts_at, language)}</dd>
+          <div className="mt-4 rounded-control bg-brand-soft p-3">
+            <dt className="text-xs text-brand-dark">{proposal ? t.proposedTime : t.requestedTime}</dt>
+            <dd className="mt-1 text-sm font-semibold text-ink">{formatSalonDateTime(proposal?.starts_at ?? booking.starts_at, language)}</dd>
           </div>
         </dl>
-        {proposal && <p className="mt-3 text-[11px] leading-relaxed text-[#5c6e65]">{t.currentStaysConfirmed}</p>}
+        {proposal && <p className="mt-3 text-xs leading-relaxed text-ink-muted">{t.currentStaysConfirmed}</p>}
 
         <div className="mt-4 grid grid-cols-2 gap-2">
           <button type="button" className={primaryButton} disabled={busy} onClick={() => proposal ? onAcceptReschedule(proposal.id) : onAccept()}>{t.accept}</button>
           <button type="button" className={secondaryButton} disabled={busy} onClick={() => proposal ? onRejectReschedule(proposal.id) : onCancel()}>{t.reject}</button>
         </div>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3">
-          <button type="button" className="min-h-11 px-1 text-left text-[12px] font-semibold text-[#285c4b] hover:not-disabled:underline" disabled={busy} onClick={() => setEditOpen(true)}>{t.editAction}</button>
-          {proposal && <button type="button" className="min-h-11 px-1 text-left text-[12px] font-semibold text-[#9b3030] hover:not-disabled:underline" disabled={busy} onClick={onCancel}>{t.cancelAppointment}</button>}
+          <button type="button" className={quietButton} disabled={busy} onClick={() => setEditOpen(true)}>{t.editAction}</button>
+          {proposal && <button type="button" className={`${quietButton} !text-[#9b3030]`} disabled={busy} onClick={onCancel}>{t.cancelAppointment}</button>}
         </div>
       </article>
     );
@@ -632,6 +664,7 @@ function AdminBookingCard({
         <div>
           <h3>{booking.customer_name}</h3>
           {booking.customer_email && <p>{booking.customer_email}</p>}
+          {booking.phone_number && <p>{t.phone}: <a className="text-brand-dark underline" href={`tel:${booking.phone_number}`}>{booking.phone_number}</a></p>}
           <p>
             {booking.service_name} · {formatSalonDateTime(booking.starts_at, language)}
           </p>
@@ -651,7 +684,7 @@ function AdminBookingCard({
       </div>
 
       {booking.pending_reschedule && (
-        <div className="mt-4 border border-[#ead4ad] bg-[#fff8e9] p-3">
+        <div className="mt-4 rounded-card border border-[#ead4ad] bg-[#fff8e9] p-3">
           <p>
             <strong>{t.reschedule}:</strong>{" "}
             {formatSalonDateTime(booking.pending_reschedule.starts_at, language)}
